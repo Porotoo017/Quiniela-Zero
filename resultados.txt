@@ -1,14 +1,7 @@
 🏆 <b>REPORTE QUINIELA-ZERO PRO MAX - 28/11/2026</b> 🏆
 
 🆕 <b>SORTEOS REGISTRADOS AUTOMATICAMENTE</b>
-• <b>CIUDAD · LA PREVIA</b> (2026-11-28) [PENDIENTE]: Cabeza <code>4405</code>
-• <b>CIUDAD · MATUTINA</b> (2026-11-28) [VERIFICADO]: Cabeza <code>9319</code>
-• <b>CIUDAD · PRIMERA</b> (2026-11-28) [VERIFICADO]: Cabeza <code>7656</code>
-• <b>CIUDAD · VESPERTINA</b> (2026-11-28) [PENDIENTE]: Cabeza <code>8840</code>
-• <b>PROVINCIA · LA PREVIA</b> (2026-11-28) [VERIFICADO]: Cabeza <code>4254</code>
-• <b>PROVINCIA · MATUTINA</b> (2026-11-28) [VERIFICADO]: Cabeza <code>2490</code>
-• <b>PROVINCIA · PRIMERA</b> (2026-11-28) [VERIFICADO]: Cabeza <code>4214</code>
-• <b>PROVINCIA · VESPERTINA</b> (2026-11-28) [NO VERIFICADO]: Cabeza <code>6300</code>
+• <b>PROVINCIA · VESPERTINA</b> (2026-11-28) [VERIFICADO]: Cabeza <code>6300</code>
 
 📊 <b>PROVINCIA</b> (389 sorteos 90d): <b>13</b> (1.07%), <b>80</b> (1.18%), <b>56</b> (1.08%), <b>91</b> (1.04%), <b>82</b> (1.0%)
 📊 <b>CIUDAD</b> (389 sorteos 90d): <b>63</b> (1.16%), <b>97</b> (1.08%), <b>84</b> (1.04%), <b>62</b> (0.94%), <b>93</b> (0.87%)
