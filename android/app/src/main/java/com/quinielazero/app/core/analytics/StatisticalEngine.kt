@@ -16,11 +16,10 @@ import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
- * Motor Cuantitativo Multi-Variable Pro Max (silencioso en segundo plano):
+ * Motor Cuantitativo Multi-Variable Pro Max (optimizado en Dispatchers.Default):
  *  - Z-Score Binomial / Poisson frente a la esperanza matemática
  *  - EWMA Multi-Horizonte (corto λ=0.08 vs largo λ=0.012)
  *  - Supervivencia / Hazard-Rate de atraso (Z_atraso)
@@ -38,6 +37,50 @@ class StatisticalEngine(
         val chiSqTerminations: Double
     )
 
+    companion object {
+        private val NUM_STRINGS = Array(100) { String.format(Locale.US, "%02d", it) }
+        private val ORDER_BY_DATE = compareBy<SorteoDomain> { it.fechaIso }.thenBy { it.turno.orden }
+
+        private fun parseLastTwoDigits(num: String): Int {
+            val len = num.length
+            if (len == 0) return -1
+            if (len == 1) {
+                val c = num[0]
+                return if (c in '0'..'9') c - '0' else -1
+            }
+            val c1 = num[len - 2]
+            val c2 = num[len - 1]
+            return if (c1 in '0'..'9' && c2 in '0'..'9') {
+                (c1 - '0') * 10 + (c2 - '0')
+            } else {
+                num.takeLast(2).toIntOrNull() ?: -1
+            }
+        }
+    }
+
+    private fun filterDrawsForWindow(
+        jurDrawsAsc: List<SorteoDomain>,
+        ventana: VentanaAnalisis,
+        referenceDate: LocalDate
+    ): List<SorteoDomain> {
+        if (jurDrawsAsc.isEmpty()) return emptyList()
+        val days = ventana.dias ?: return jurDrawsAsc
+
+        val cutoffRef = referenceDate.minusDays(days.toLong()).toString()
+        val direct = jurDrawsAsc.filter { it.fechaIso >= cutoffRef }
+        if (direct.size >= 10) return direct
+
+        // Fallback inteligente anclado a la última fecha disponible en el historial
+        // para que nunca queden vacíos los Calientes/Fríos/Sugeridos si la base está desfasada de hoy.
+        val latestDate = runCatching { LocalDate.parse(jurDrawsAsc.last().fechaIso) }.getOrNull()
+        if (latestDate != null) {
+            val cutoffLatest = latestDate.minusDays(days.toLong()).toString()
+            val anchored = jurDrawsAsc.filter { it.fechaIso >= cutoffLatest }
+            if (anchored.size >= 10) return anchored
+        }
+        return jurDrawsAsc.takeLast(min(jurDrawsAsc.size, max(20, days)))
+    }
+
     suspend fun analyze(
         allDraws: List<SorteoDomain>,
         jurisdiccion: Jurisdiccion,
@@ -48,23 +91,23 @@ class StatisticalEngine(
         referenceDate: LocalDate = calendarProvider.todayArgentina()
     ): ResultadoEstadistico = withContext(Dispatchers.Default) {
         val dayStatus = calendarProvider.getDayStatus(referenceDate)
-        val cutoffDate = ventana.dias?.let { referenceDate.minusDays(it.toLong()).toString() }
 
-        val targetDraws = allDraws
+        val jurDrawsAsc = allDraws
             .asSequence()
             .filter { it.loteria == jurisdiccion }
-            .filter { cutoffDate == null || it.fechaIso >= cutoffDate }
-            .sortedWith(compareBy<SorteoDomain> { it.fechaIso }.thenBy { it.turno.orden })
+            .sortedWith(ORDER_BY_DATE)
             .toList()
+
+        val targetDraws = filterDrawsForWindow(jurDrawsAsc, ventana, referenceDate)
 
         val oppositeJur = if (jurisdiccion == Jurisdiccion.PROVINCIA) Jurisdiccion.CIUDAD else Jurisdiccion.PROVINCIA
         val oppositeDraws = if (includeCrossJurisdiction) {
-            allDraws
+            val oppAsc = allDraws
                 .asSequence()
                 .filter { it.loteria == oppositeJur }
-                .filter { cutoffDate == null || it.fechaIso >= cutoffDate }
-                .sortedWith(compareBy<SorteoDomain> { it.fechaIso }.thenBy { it.turno.orden })
+                .sortedWith(ORDER_BY_DATE)
                 .toList()
+            filterDrawsForWindow(oppAsc, ventana, referenceDate)
         } else {
             emptyList()
         }
@@ -99,35 +142,54 @@ class StatisticalEngine(
             includeCrossJurisdiction = includeCrossJurisdiction
         )
 
-        val evalWindow = min(30, (totalSorteos - 20).coerceAtLeast(0))
-        val walkForwardPct = if (evalWindow >= 5) {
+        // Walk-forward rápido y acotado (hasta 8 checkpoints sobre cola reciente de <=180 sorteos)
+        // para validar consistencia sin bloquear jamás la UI.
+        val evalTarget = if (totalSorteos > 180) targetDraws.takeLast(180) else targetDraws
+        val evalOpp = if (oppositeDraws.size > 180) oppositeDraws.takeLast(180) else oppositeDraws
+        val evalSpan = min(24, (evalTarget.size - 20).coerceAtLeast(0))
+        val walkForwardPct = if (evalSpan >= 5) {
+            val startIdx = evalTarget.size - evalSpan
+            val step = max(1, evalSpan / 8)
+            var checked = 0
             var hits = 0
-            val startIdx = totalSorteos - evalWindow
-            for (k in startIdx until totalSorteos) {
-                val sub = targetDraws.subList(0, k)
+            var k = startIdx
+            while (k < evalTarget.size) {
+                val sub = evalTarget.subList(0, k)
+                val oppEnd = (evalOpp.size - (evalTarget.size - k)).coerceAtLeast(0)
+                val subOpp = if (oppEnd > 0) evalOpp.subList(0, min(oppEnd, evalOpp.size)) else emptyList()
                 val stepRes = computeMultiFactorScores(
                     targetDraws = sub,
-                    oppositeDraws = oppositeDraws.take((oppositeDraws.size - (totalSorteos - k)).coerceAtLeast(0)),
+                    oppositeDraws = subOpp,
                     topCount = 5,
                     avoidImmediateRepeat = avoidImmediateRepeat,
                     includeCrossJurisdiction = includeCrossJurisdiction
                 )
-                val nextNums = targetDraws[k].numeros.mapNotNull { it.takeLast(2) }.toSet()
-                if (stepRes.candidates.any { it.numero in nextNums }) {
-                    hits++
+                val nextDraw = evalTarget[k]
+                val hit = stepRes.candidates.any { cand ->
+                    val candInt = cand.numero.toIntOrNull() ?: -1
+                    nextDraw.numeros.any { parseLastTwoDigits(it) == candInt }
                 }
+                if (hit) hits++
+                checked++
+                k += step
             }
-            (hits.toDouble() / evalWindow.toDouble()) * 100.0
+            if (checked > 0) (hits.toDouble() / checked.toDouble()) * 100.0 else 0.0
         } else {
             0.0
         }
 
         val leadNum = scored.candidates.firstOrNull()?.numero
-        val evolution = if (leadNum != null) {
+        val leadInt = leadNum?.toIntOrNull()
+        val evolution = if (leadInt != null) {
             val buckets = 8
             val chunkSize = (totalSorteos / buckets).coerceAtLeast(1)
             targetDraws.chunked(chunkSize).take(buckets).map { chunk ->
-                val count = chunk.sumOf { d -> d.numeros.count { it.endsWith(leadNum) } }
+                var count = 0
+                for (d in chunk) {
+                    for (num4 in d.numeros) {
+                        if (parseLastTwoDigits(num4) == leadInt) count++
+                    }
+                }
                 val pct = (count.toDouble() / (chunk.size * 20).coerceAtLeast(1)) * 100.0
                 PuntoEvolucion(
                     etiquetaPeriodo = chunk.last().fechaIso.takeLast(5),
@@ -178,9 +240,15 @@ class StatisticalEngine(
         val ewmaShort = DoubleArray(100)
         val ewmaLong = DoubleArray(100)
         val headWeighted = DoubleArray(100)
-        val seenIndices = Array(100) { ArrayList<Int>(32) }
+        val seenCount = IntArray(100)
+        val lastSeenIdx = IntArray(100) { -1 }
+        val gapSum = LongArray(100)
+        val gapSqSum = LongArray(100)
         val recentStreakCount = IntArray(100)
         val terminationRecent = IntArray(10)
+
+        // Ventana para distribución empírica de gaps sin allocar listas por cada número
+        val seenIndices = Array(100) { ArrayList<Int>(16) }
 
         val markovFromHead = Array(100) { IntArray(100) }
         val headTotals = IntArray(100)
@@ -188,18 +256,21 @@ class StatisticalEngine(
         val lambdaShort = 0.08
         val lambdaLong = 0.012
         var prevHead = -1
+        val seenInDraw = BooleanArray(100)
 
-        targetDraws.forEachIndexed { idx, draw ->
+        for (idx in 0 until n) {
+            val draw = targetDraws[idx]
             val age = (n - 1 - idx).coerceAtLeast(0)
             val wShort = exp(-lambdaShort * age)
             val wLong = exp(-lambdaLong * age)
             val isRecent = age < 14
-            val seenInDraw = BooleanArray(100)
+            seenInDraw.fill(false)
 
             var currentHead = -1
-            draw.numeros.forEachIndexed { pos, num4 ->
-                val n2 = num4.takeLast(2).toIntOrNull() ?: return@forEachIndexed
-                if (n2 !in 0..99) return@forEachIndexed
+            val nums = draw.numeros
+            for (pos in nums.indices) {
+                val n2 = parseLastTwoDigits(nums[pos])
+                if (n2 !in 0..99) continue
                 if (pos == 0) currentHead = n2
 
                 freqSlots[n2]++
@@ -215,7 +286,16 @@ class StatisticalEngine(
                 if (!seenInDraw[n2]) {
                     seenInDraw[n2] = true
                     freqDraws[n2]++
+                    val prevIdx = lastSeenIdx[n2]
+                    if (prevIdx >= 0) {
+                        val g = idx - prevIdx
+                        gapSum[n2] += g.toLong()
+                        gapSqSum[n2] += g.toLong() * g.toLong()
+                    }
+                    lastSeenIdx[n2] = idx
+                    seenCount[n2]++
                     seenIndices[n2].add(idx)
+
                     if (isRecent) {
                         recentStreakCount[n2]++
                         terminationRecent[n2 % 10]++
@@ -231,11 +311,14 @@ class StatisticalEngine(
 
         val oppositeEcho = DoubleArray(100)
         if (includeCrossJurisdiction && oppositeDraws.isNotEmpty()) {
-            val recentOpp = oppositeDraws.takeLast(25)
-            recentOpp.forEachIndexed { idx, d ->
-                val recency = exp(-0.07 * (recentOpp.size - 1 - idx))
-                d.numeros.forEachIndexed { pos, num4 ->
-                    val n2 = num4.takeLast(2).toIntOrNull() ?: return@forEachIndexed
+            val recentStart = (oppositeDraws.size - 25).coerceAtLeast(0)
+            val oppLen = oppositeDraws.size - recentStart
+            for (i in 0 until oppLen) {
+                val d = oppositeDraws[recentStart + i]
+                val recency = exp(-0.07 * (oppLen - 1 - i))
+                val nums = d.numeros
+                for (pos in nums.indices) {
+                    val n2 = parseLastTwoDigits(nums[pos])
                     if (n2 in 0..99) {
                         val mult = if (pos == 0) 2.0 else if (pos < 5) 0.8 else 0.25
                         oppositeEcho[n2] += recency * mult
@@ -246,31 +329,52 @@ class StatisticalEngine(
 
         val totalSlotObs = (n * 20).coerceAtLeast(1)
         var entropy = 0.0
+        val invLn2 = 1.0 / ln(2.0)
         for (i in 0..99) {
             val p = freqSlots[i].toDouble() / totalSlotObs.toDouble()
-            if (p > 0.0) entropy -= p * (ln(p) / ln(2.0))
+            if (p > 0.0) entropy -= p * (ln(p) * invLn2)
         }
 
-        val sumTerm = terminationRecent.sum().coerceAtLeast(1).toDouble()
+        var sumTermInt = 0
+        for (d in 0..9) sumTermInt += terminationRecent[d]
+        val sumTerm = sumTermInt.coerceAtLeast(1).toDouble()
         val expTerm = sumTerm / 10.0
         var chiSqTerm = 0.0
         for (d in 0..9) {
-            chiSqTerm += (terminationRecent[d] - expTerm).pow(2) / max(expTerm, 1.0)
+            val diff = terminationRecent[d] - expTerm
+            chiSqTerm += (diff * diff) / max(expTerm, 1.0)
         }
 
         val lastDraw = targetDraws.last()
-        val lastHead = lastDraw.numeros.firstOrNull()?.takeLast(2)?.toIntOrNull() ?: -1
-        val lastDrawSet = lastDraw.numeros.mapNotNull { it.takeLast(2).toIntOrNull() }.toSet()
+        val lastHead = lastDraw.numeros.firstOrNull()?.let { parseLastTwoDigits(it) } ?: -1
+        val inLastDraw = BooleanArray(100)
+        for (num4 in lastDraw.numeros) {
+            val v = parseLastTwoDigits(num4)
+            if (v in 0..99) inLastDraw[v] = true
+        }
 
         val expectedSlots = n * 0.20
         val stdSlots = sqrt(max(1.0, n * 20.0 * 0.01 * 0.99))
 
-        val maxHeadWeighted = headWeighted.maxOrNull()?.takeIf { it > 0.0 } ?: 1.0
-        val maxEwmaShort = ewmaShort.maxOrNull()?.takeIf { it > 0.0 } ?: 1.0
-        val maxEwmaLong = ewmaLong.maxOrNull()?.takeIf { it > 0.0 } ?: 1.0
-        val maxOpp = oppositeEcho.maxOrNull()?.takeIf { it > 0.0 } ?: 1.0
+        var maxHeadWeighted = 1.0
+        var maxEwmaShort = 1.0
+        var maxEwmaLong = 1.0
+        var maxOpp = 1.0
+        for (i in 0..99) {
+            if (headWeighted[i] > maxHeadWeighted) maxHeadWeighted = headWeighted[i]
+            if (ewmaShort[i] > maxEwmaShort) maxEwmaShort = ewmaShort[i]
+            if (ewmaLong[i] > maxEwmaLong) maxEwmaLong = ewmaLong[i]
+            if (oppositeEcho[i] > maxOpp) maxOpp = oppositeEcho[i]
+        }
 
-        val allAnalyzed = (0..99).map { num ->
+        val confianza = when {
+            n >= 120 -> "Alta"
+            n >= 40 -> "Media"
+            else -> "Baja"
+        }
+
+        val allAnalyzed = ArrayList<CandidatoEstadistico>(100)
+        for (num in 0..99) {
             val appearances = freqSlots[num]
             val drawCount = freqDraws[num]
             val freqRel = appearances.toDouble() / totalSlotObs.toDouble()
@@ -280,19 +384,28 @@ class StatisticalEngine(
             val ewmaNormLong = ewmaLong[num] / maxEwmaLong
             val ewmaMomentum = ewmaNormShort - ewmaNormLong
 
-            val historyIdx = seenIndices[num]
-            val lastSeen = historyIdx.lastOrNull() ?: -1
+            val lastSeen = lastSeenIdx[num]
             val currentGap = (n - 1) - lastSeen
-            val gaps = if (historyIdx.size >= 2) {
-                (1 until historyIdx.size).map { historyIdx[it] - historyIdx[it - 1] }
+            val gapCount = (seenCount[num] - 1).coerceAtLeast(0)
+            val meanGap: Double
+            val stdGap: Double
+            val survivalDue: Double
+            if (gapCount >= 1) {
+                meanGap = (gapSum[num].toDouble() / gapCount).coerceAtLeast(1.0)
+                val varGap = max(0.0, (gapSqSum[num].toDouble() / gapCount) - (meanGap * meanGap))
+                stdGap = sqrt(varGap).coerceAtLeast(1.5)
+                val historyIdx = seenIndices[num]
+                var dueCnt = 0
+                for (gIdx in 1 until historyIdx.size) {
+                    if ((historyIdx[gIdx] - historyIdx[gIdx - 1]) <= currentGap) dueCnt++
+                }
+                survivalDue = (dueCnt.toDouble() / gapCount.toDouble()) * 100.0
             } else {
-                listOf(5)
+                meanGap = 5.0
+                stdGap = 1.5
+                survivalDue = if (5 <= currentGap) 100.0 else 0.0
             }
-            val meanGap = gaps.average().coerceAtLeast(1.0)
-            val varGap = gaps.map { (it - meanGap).pow(2) }.average()
-            val stdGap = sqrt(varGap).coerceAtLeast(1.5)
             val zGap = (currentGap - meanGap) / stdGap
-            val survivalDue = (gaps.count { it <= currentGap }.toDouble() / gaps.size.toDouble()) * 100.0
 
             val pBaseDraw = (drawCount.toDouble() + 1.0) / (n.toDouble() + 5.0)
             val markovLift = if (lastHead in 0..99 && headTotals[lastHead] >= 5) {
@@ -319,46 +432,43 @@ class StatisticalEngine(
                 (0.06 * fBalance)
 
             val margin = 1.96 * sqrt((freqRel * (1.0 - freqRel)).coerceAtLeast(0.0) / totalSlotObs.toDouble())
-            val confianza = when {
-                n >= 120 -> "Alta"
-                n >= 40 -> "Media"
-                else -> "Baja"
-            }
-            val numStr = String.format(Locale.US, "%02d", num)
+            val numStr = NUM_STRINGS[num]
             val meaning = QuinielaMeanings.buscarPorNumero(numStr)?.significado ?: ""
             val freqPct = freqRel * 100.0
             val errPct = margin * 100.0
             val score100 = (composite * 100.0).toInt().coerceIn(1, 99)
 
-            CandidatoEstadistico(
-                numero = numStr,
-                score = composite,
-                puntajeCuantitativo = score100,
-                frecuenciaPct = freqPct,
-                margenErrorPct = errPct,
-                zScoreFrecuencia = zFreq,
-                zScoreAtraso = zGap,
-                markovLift = markovLift,
-                ewmaMomentum = ewmaMomentum,
-                tasaSupervivenciaPct = survivalDue,
-                apariciones = appearances,
-                atrasoSorteos = currentGap,
-                rachaCaliente = recentStreakCount[num] >= 3 || ewmaMomentum > 0.12,
-                cruceCoincidente = oppositeEcho[num] >= 1.4,
-                confianza = confianza,
-                significado = meaning,
-                resumen = String.format(
-                    Locale.US,
-                    "Basado en %d sorteos · Frecuencia %.1f%% (±%.2f%%)",
-                    n,
-                    freqPct,
-                    errPct
+            allAnalyzed.add(
+                CandidatoEstadistico(
+                    numero = numStr,
+                    score = composite,
+                    puntajeCuantitativo = score100,
+                    frecuenciaPct = freqPct,
+                    margenErrorPct = errPct,
+                    zScoreFrecuencia = zFreq,
+                    zScoreAtraso = zGap,
+                    markovLift = markovLift,
+                    ewmaMomentum = ewmaMomentum,
+                    tasaSupervivenciaPct = survivalDue,
+                    apariciones = appearances,
+                    atrasoSorteos = currentGap,
+                    rachaCaliente = recentStreakCount[num] >= 3 || ewmaMomentum > 0.12,
+                    cruceCoincidente = oppositeEcho[num] >= 1.4,
+                    confianza = confianza,
+                    significado = meaning,
+                    resumen = String.format(
+                        Locale.US,
+                        "Basado en %d sorteos · Frecuencia %.1f%% (±%.2f%%)",
+                        n,
+                        freqPct,
+                        errPct
+                    )
                 )
             )
         }
 
         val candidatesPool = if (avoidImmediateRepeat) {
-            allAnalyzed.filterNot { (it.numero.toIntOrNull() ?: -1) in lastDrawSet }
+            allAnalyzed.filterIndexed { idx, _ -> !inLastDraw[idx] }.ifEmpty { allAnalyzed }
         } else {
             allAnalyzed
         }

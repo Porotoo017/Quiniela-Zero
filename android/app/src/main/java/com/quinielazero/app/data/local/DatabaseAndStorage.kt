@@ -16,6 +16,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.withTransaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.security.crypto.EncryptedSharedPreferences
@@ -174,7 +175,7 @@ class HistorialBootstrap(
         val dao = db.sorteoDao()
         if (dao.countAll() > 0) return@withContext
 
-        val batch = ArrayList<SorteoEntity>(1000)
+        val allEntities = ArrayList<SorteoEntity>(8000)
         for ((assetName, jurDefault) in listOf(
             "provincia_completo.csv" to "PROVINCIA",
             "ciudad_completo.csv" to "CIUDAD"
@@ -192,7 +193,7 @@ class HistorialBootstrap(
                                 val turno = TurnoSorteo.normalizar(parts[2])?.dbValue
                                 val nums = parts.subList(3, 23).map { it.trim().padStart(4, '0') }
                                 if (fecha.length == 10 && turno != null && nums.all { it.length == 4 && it.all(Char::isDigit) }) {
-                                    batch.add(
+                                    allEntities.add(
                                         SorteoEntity(
                                             loteria = lot,
                                             fechaIso = fecha,
@@ -204,10 +205,6 @@ class HistorialBootstrap(
                                             nroSorteo = ""
                                         )
                                     )
-                                    if (batch.size >= 800) {
-                                        dao.upsertAll(batch.toList())
-                                        batch.clear()
-                                    }
                                 }
                             }
                             line = reader.readLine()
@@ -216,8 +213,12 @@ class HistorialBootstrap(
                 }
             }
         }
-        if (batch.isNotEmpty()) {
-            dao.upsertAll(batch)
+        if (allEntities.isNotEmpty()) {
+            db.withTransaction {
+                allEntities.chunked(900).forEach { chunk ->
+                    dao.upsertAll(chunk)
+                }
+            }
         }
     }
 }

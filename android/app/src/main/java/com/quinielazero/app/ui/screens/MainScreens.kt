@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,6 +49,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Refresh
@@ -55,16 +58,24 @@ import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -78,6 +89,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -99,6 +113,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -110,19 +125,18 @@ import com.quinielazero.app.core.model.TurnoSorteo
 import com.quinielazero.app.core.model.VentanaAnalisis
 import com.quinielazero.app.ui.MainUiState
 import com.quinielazero.app.ui.QuinielaViewModel
-import com.quinielazero.app.ui.components.EvolutionChart
 import com.quinielazero.app.ui.components.DrawNumberCircle
+import com.quinielazero.app.ui.components.EvolutionChart
 import com.quinielazero.app.ui.components.GlassCard
-import com.quinielazero.app.ui.components.LuckyBannerCard
-import com.quinielazero.app.ui.components.TicketBallBadge
 import com.quinielazero.app.ui.components.GoldNumberPill
+import com.quinielazero.app.ui.components.LuckyBannerCard
 import com.quinielazero.app.ui.components.ResponsibleGamingFooter
 import com.quinielazero.app.ui.components.TempNumberBadge
-import com.quinielazero.app.ui.components.UniformPlusSlot
-import com.quinielazero.app.ui.components.UniformSelectorCell
+import com.quinielazero.app.ui.components.TicketBallBadge
 import com.quinielazero.app.ui.components.VerificationBadge
 import com.quinielazero.app.ui.theme.AlertRed
 import com.quinielazero.app.ui.theme.CyanNeon
+import com.quinielazero.app.ui.theme.EmeraldNeon
 import com.quinielazero.app.ui.theme.GoldBright
 import com.quinielazero.app.ui.theme.HotCoral
 import com.quinielazero.app.ui.theme.IvoryBg
@@ -134,13 +148,22 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-enum class AppTab(val label: String, val icon: ImageVector) {
-    ESTIMACIONES("Inicio", Icons.Outlined.AutoGraph),
-    HISTORIAL("Historial", Icons.Outlined.History),
-    PLUS("Q. Plus", Icons.Outlined.StarOutline),
-    SIGNIFICADOS("Sueños", Icons.Outlined.MenuBook),
-    JUGADAS("Jugadas", Icons.Outlined.ConfirmationNumber),
-    AJUSTES("Fuentes", Icons.Outlined.Settings)
+enum class AppTab(
+    val label: String,
+    val fullTitle: String,
+    val description: String,
+    val icon: ImageVector
+) {
+    ESTIMACIONES("Inicio", "Inicio y Estadística", "Sugerencias, calientes y fríos", Icons.Outlined.AutoGraph),
+    PLUS("Q. Plus", "Quiniela Plus", "Jugadas, historial y predictivo", Icons.Outlined.StarOutline),
+    HISTORIAL("Historial", "Historial Oficial", "Extractos de Provincia y Ciudad", Icons.Outlined.History),
+    SIGNIFICADOS("Sueños", "Números y Sueños", "Tabla tradicional del 00 al 99", Icons.Outlined.MenuBook),
+    JUGADAS("Jugadas", "Mis Boletas", "Control cifrado y presupuesto", Icons.Outlined.ConfirmationNumber),
+    AJUSTES("Ajustes", "Fuentes y Ajustes", "Tema, feriados y alertas", Icons.Outlined.Settings);
+
+    companion object {
+        val bottomNavTabs = listOf(ESTIMACIONES, PLUS, HISTORIAL, SIGNIFICADOS, JUGADAS)
+    }
 }
 
 @Composable
@@ -162,6 +185,7 @@ private fun appTextFieldColors() = OutlinedTextFieldDefaults.colors(
     cursorColor = MaterialTheme.colorScheme.primary
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuinielaZeroRoot(
     state: MainUiState,
@@ -171,6 +195,8 @@ fun QuinielaZeroRoot(
     var showSplash by remember { mutableStateOf(true) }
     var currentTab by remember { mutableStateOf(AppTab.ESTIMACIONES) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
 
     val isDarkActive = when (state.config.themeMode) {
         ThemeMode.AUTO -> isSystemInDarkTheme()
@@ -179,7 +205,7 @@ fun QuinielaZeroRoot(
     }
 
     LaunchedEffect(Unit) {
-        delay(1300)
+        delay(850)
         showSplash = false
     }
 
@@ -202,8 +228,8 @@ fun QuinielaZeroRoot(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
-                        if (isDarkActive) Color(0xFF03100A).copy(alpha = 0.18f)
-                        else IvoryBg.copy(alpha = 0.78f)
+                        if (isDarkActive) Color(0xFF03100A).copy(alpha = 0.22f)
+                        else IvoryBg.copy(alpha = 0.80f)
                     )
             )
 
@@ -257,51 +283,173 @@ fun QuinielaZeroRoot(
                         }
                     }
                 } else {
-                    Scaffold(
-                        snackbarHost = { SnackbarHost(snackbarHostState) },
-                        containerColor = Color.Transparent,
-                        contentColor = MaterialTheme.colorScheme.onBackground,
-                        bottomBar = {
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                tonalElevation = 8.dp
+                    ModalNavigationDrawer(
+                        drawerState = drawerState,
+                        drawerContent = {
+                            ModalDrawerSheet(
+                                drawerContainerColor = MaterialTheme.colorScheme.surface,
+                                drawerContentColor = MaterialTheme.colorScheme.onSurface
                             ) {
-                                AppTab.entries.forEach { tab ->
-                                    NavigationBarItem(
-                                        selected = currentTab == tab,
-                                        onClick = { currentTab = tab },
-                                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                        label = {
-                                            Text(
-                                                text = tab.label,
-                                                fontSize = 10.sp,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.logo_clover_circuit),
+                                        contentDescription = "Logo Quiniela-Zero",
+                                        modifier = Modifier.size(44.dp).clip(CircleShape)
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            "Quiniela-Zero",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = MaterialTheme.colorScheme.primary
                                         )
+                                        Text(
+                                            "Pro Max · ${state.allDraws.size} sorteos",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(modifier = Modifier.padding(bottom = 8.dp))
+                                AppTab.entries.forEach { tab ->
+                                    NavigationDrawerItem(
+                                        selected = currentTab == tab,
+                                        onClick = {
+                                            currentTab = tab
+                                            scope.launch { drawerState.close() }
+                                        },
+                                        icon = { Icon(tab.icon, contentDescription = tab.fullTitle) },
+                                        label = {
+                                            Column {
+                                                Text(tab.fullTitle, fontWeight = FontWeight.SemiBold)
+                                                Text(
+                                                    tab.description,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        },
+                                        colors = NavigationDrawerItemDefaults.colors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
                                     )
                                 }
                             }
                         }
-                    ) { pad ->
-                        TabContent(
-                            tab = currentTab,
-                            state = state,
-                            viewModel = viewModel,
-                            isTablet = false,
-                            snackbarHostState = snackbarHostState,
-                            onRequestNotificationPermission = onRequestNotificationPermission,
-                            onNavigateToTab = { currentTab = it },
-                            modifier = Modifier.padding(pad)
-                        )
+                    ) {
+                        Scaffold(
+                            snackbarHost = { SnackbarHost(snackbarHostState) },
+                            containerColor = Color.Transparent,
+                            contentColor = MaterialTheme.colorScheme.onBackground,
+                            topBar = {
+                                TopAppBar(
+                                    colors = TopAppBarDefaults.topAppBarColors(
+                                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                                        titleContentColor = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    navigationIcon = {
+                                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                            Icon(Icons.Outlined.Menu, contentDescription = "Abrir menú")
+                                        }
+                                    },
+                                    title = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Image(
+                                                painter = painterResource(id = R.drawable.logo_clover_circuit),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(30.dp).clip(CircleShape)
+                                            )
+                                            Spacer(Modifier.width(10.dp))
+                                            Column {
+                                                Text(
+                                                    text = "Quiniela-Zero",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = currentTab.fullTitle,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    },
+                                    actions = {
+                                        IconButton(
+                                            onClick = { viewModel.refreshFromSources(true) },
+                                            enabled = !state.isSyncing
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.Refresh,
+                                                contentDescription = "Actualizar resultados",
+                                                tint = if (state.isSyncing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                        IconButton(onClick = { currentTab = AppTab.AJUSTES }) {
+                                            Icon(
+                                                Icons.Outlined.Settings,
+                                                contentDescription = "Fuentes y Ajustes",
+                                                tint = if (currentTab == AppTab.AJUSTES) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                )
+                            },
+                            bottomBar = {
+                                NavigationBar(
+                                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    tonalElevation = 8.dp
+                                ) {
+                                    AppTab.bottomNavTabs.forEach { tab ->
+                                        NavigationBarItem(
+                                            selected = currentTab == tab,
+                                            onClick = { currentTab = tab },
+                                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                            label = {
+                                                Text(
+                                                    text = tab.label,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            },
+                                            colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        ) { pad ->
+                            TabContent(
+                                tab = currentTab,
+                                state = state,
+                                viewModel = viewModel,
+                                isTablet = false,
+                                snackbarHostState = snackbarHostState,
+                                onRequestNotificationPermission = onRequestNotificationPermission,
+                                onNavigateToTab = { currentTab = it },
+                                modifier = Modifier.padding(pad)
+                            )
+                        }
                     }
                 }
             }
@@ -309,7 +457,7 @@ fun QuinielaZeroRoot(
             AnimatedVisibility(
                 visible = showSplash,
                 enter = fadeIn(),
-                exit = fadeOut(animationSpec = tween(450))
+                exit = fadeOut(animationSpec = tween(350))
             ) {
                 CinematicSplashOverlay()
             }
@@ -323,12 +471,12 @@ private fun CinematicSplashOverlay() {
     LaunchedEffect(Unit) { animStarted = true }
     val scale by animateFloatAsState(
         targetValue = if (animStarted) 1f else 0.92f,
-        animationSpec = tween(900, easing = FastOutSlowInEasing),
+        animationSpec = tween(700, easing = FastOutSlowInEasing),
         label = "splashScale"
     )
     val alpha by animateFloatAsState(
         targetValue = if (animStarted) 1f else 0.4f,
-        animationSpec = tween(800),
+        animationSpec = tween(650),
         label = "splashAlpha"
     )
 
@@ -378,7 +526,7 @@ private fun TabContent(
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         when (tab) {
-            AppTab.ESTIMACIONES -> EstimacionesScreen(state, viewModel, isTablet, snackbarHostState)
+            AppTab.ESTIMACIONES -> EstimacionesScreen(state, viewModel, isTablet, snackbarHostState, onNavigateToTab)
             AppTab.HISTORIAL -> HistorialScreen(state, viewModel)
             AppTab.PLUS -> QuinielaPlusScreen(state, viewModel)
             AppTab.SIGNIFICADOS -> SignificadosScreen(state, viewModel, isTablet, onNavigateToTab)
@@ -388,76 +536,61 @@ private fun TabContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EstimacionesScreen(
     state: MainUiState,
     viewModel: QuinielaViewModel,
     isTablet: Boolean,
-    snackbarHostState: SnackbarHostState
+    snackbarHostState: SnackbarHostState,
+    onNavigateToTab: (AppTab) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val est = state.estadistica
+    val latestDrawForJur = remember(state.allDraws, state.selectedJurisdiccion) {
+        state.allDraws.firstOrNull { it.loteria == state.selectedJurisdiccion }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    Image(
-                        painter = painterResource(id = R.drawable.logo_clover_circuit),
-                        contentDescription = "Emblema Quiniela-Zero",
-                        modifier = Modifier.size(48.dp).clip(CircleShape)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text("Quiniela-Zero", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                        Text(
-                            text = "Provincia & Ciudad",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                IconButton(onClick = { viewModel.refreshFromSources(true) }, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        Icons.Outlined.Refresh,
-                        contentDescription = "Actualizar resultados",
-                        tint = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-            }
-        }
-
         item {
             LuckyBannerCard(
                 drawableRes = R.drawable.banner_lucky_leprechaun,
                 title = "Suerte y Estadística",
-                subtitle = "Tréboles y duendes de la fortuna · Provincia & Ciudad",
-                badgeText = "PRO MAX"
+                subtitle = if (state.allDraws.isNotEmpty()) {
+                    "Base real: ${state.allDraws.size} sorteos · ${state.selectedJurisdiccion.label}"
+                } else {
+                    "Cargando base histórica de Provincia y Ciudad..."
+                },
+                badgeText = "PRO MAX",
+                height = 116.dp
             )
         }
-        if (state.isSyncing) {
-            item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary) }
+
+        if (state.isSyncing || state.isBootstrapping) {
+            item {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
         }
 
         if (state.offlineMode) {
             item {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = PendingAmber.copy(alpha = 0.16f),
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = BorderStroke(1.dp, PendingAmber)
+                    border = BorderStroke(1.dp, PendingAmber),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Sin conexión a fuentes externas: operando con la base histórica local guardada.",
+                        text = "Sin conexión externa: operando con los ${state.allDraws.size} sorteos guardados en tu dispositivo.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = PendingAmber,
                         modifier = Modifier.padding(12.dp)
@@ -492,18 +625,21 @@ fun EstimacionesScreen(
             GlassCard {
                 Text("Selección de análisis", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Jurisdiccion.entries.forEach { jur ->
                         FilterChip(
                             selected = state.selectedJurisdiccion == jur,
                             onClick = { viewModel.selectJurisdiccion(jur) },
-                            label = { Text(jur.label) },
+                            label = { Text(jur.label, maxLines = 1) },
                             colors = appChipColors(),
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            modifier = Modifier.heightIn(min = 44.dp)
                         )
                     }
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -512,37 +648,48 @@ fun EstimacionesScreen(
                         FilterChip(
                             selected = state.selectedVentana == win,
                             onClick = { viewModel.selectVentana(win) },
-                            label = { Text(win.label) },
+                            label = { Text(win.label, maxLines = 1) },
                             colors = appChipColors(),
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            modifier = Modifier.heightIn(min = 44.dp)
                         )
                     }
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Números destacados: ${state.config.topCount}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "Sugeridos: ${state.config.topCount}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(3, 5).forEach { cnt ->
                             FilterChip(
                                 selected = state.config.topCount == cnt,
                                 onClick = { viewModel.updateConfig { it.copy(topCount = cnt) } },
-                                label = { Text("Top $cnt") },
+                                label = { Text("Top $cnt", maxLines = 1) },
                                 colors = appChipColors(),
-                                modifier = Modifier.heightIn(min = 48.dp)
+                                modifier = Modifier.heightIn(min = 44.dp)
                             )
                         }
                     }
                 }
+                Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Evitar repetición inmediata", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "Evitar repetición inmediata",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp)
+                    )
                     Switch(
                         checked = state.config.avoidImmediateRepeat,
                         onCheckedChange = { checked -> viewModel.updateConfig { it.copy(avoidImmediateRepeat = checked) } }
@@ -551,52 +698,117 @@ fun EstimacionesScreen(
             }
         }
 
-        if (est != null) {
+        if (est == null) {
             item {
                 GlassCard(highlightBorder = true) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Text("Números destacados (${est.jurisdiccion.label})", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                        OutlinedButton(
-                            onClick = {
-                                val text = est.candidatos.joinToString(", ") { it.numero }
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("Quiniela-Zero Picks", text))
-                                scope.launch { snackbarHostState.showSnackbar("Copiados: $text") }
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copiar números", modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Copiar")
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(26.dp),
+                            strokeWidth = 3.dp,
+                            color = GoldBright
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Calculando números para jugar...", style = MaterialTheme.typography.titleMedium, color = GoldBright)
+                            Text(
+                                "Procesando frecuencias, atraso, números calientes y fríos en segundo plano.",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
-
+                }
+            }
+        } else {
+            // Números sugeridos para jugar
+            item {
+                GlassCard(highlightBorder = true) {
+                    Text(
+                        text = "Números para jugar · ${est.jurisdiccion.label}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = GoldBright
+                    )
+                    Text(
+                        text = "${est.totalSorteos} sorteos analizados (${est.ventana.label})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Spacer(Modifier.height(12.dp))
+
                     if (est.candidatos.isEmpty()) {
-                        Text("Calculando estadísticas...", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "No hay suficientes sorteos locales para calcular candidatos. Tocá actualizar arriba para sincronizar.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            est.candidatos.forEach { cand ->
+                                GoldNumberPill(number = cand.numero, size = 54.dp)
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val text = est.candidatos.joinToString(", ") { it.numero }
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("Quiniela-Zero Picks", text))
+                                    scope.launch { snackbarHostState.showSnackbar("Copiados: $text") }
+                                },
+                                modifier = Modifier.heightIn(min = 44.dp)
+                            ) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Copiar números")
+                            }
+                            Button(
+                                onClick = {
+                                    val combined = (est.candidatos.map { it.numero } + est.numerosCalientes.map { it.numero } + est.numerosFrios.map { it.numero })
+                                        .distinct()
+                                        .take(8)
+                                    viewModel.cargarCombinacionEnControl(combined)
+                                    onNavigateToTab(AppTab.PLUS)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldNeon, contentColor = Color(0xFF002112)),
+                                modifier = Modifier.heightIn(min = 44.dp)
+                            ) {
+                                Text("Jugar en Q. Plus")
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                        Spacer(Modifier.height(8.dp))
+
                         est.candidatos.forEach { cand ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 8.dp),
+                                    .padding(vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                GoldNumberPill(number = cand.numero)
-                                Spacer(Modifier.width(14.dp))
+                                GoldNumberPill(number = cand.numero, size = 48.dp)
+                                Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = if (cand.significado.isNotEmpty()) cand.significado else "Número ${cand.numero}",
+                                        text = if (cand.significado.isNotEmpty()) "${cand.significado} (${cand.puntajeCuantitativo} pts)" else "Número ${cand.numero} (${cand.puntajeCuantitativo} pts)",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Confianza ${cand.confianza} · Atraso: ${cand.atrasoSorteos} sorteos",
+                                        text = "Confianza ${cand.confianza} · Atraso: ${cand.atrasoSorteos} sorteos · Markov ${String.format(Locale.US, "%.2f", cand.markovLift)}x",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -612,65 +824,104 @@ fun EstimacionesScreen(
                 }
             }
 
-            // Números Calientes y Fríos lado a lado o apilados con píldoras uniformes
+            // Números Calientes y Fríos (siempre visibles cuando hay datos)
             if (est.numerosCalientes.isNotEmpty() || est.numerosFrios.isNotEmpty()) {
-            item {
-                val hotCard: @Composable () -> Unit = {
+                item {
+                    val hotCard: @Composable () -> Unit = {
+                        GlassCard(highlightBorder = true) {
+                            Text("Números Calientes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = HotCoral)
+                            Text("Mayor impulso y frecuencia en los últimos sorteos", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                est.numerosCalientes.forEach { item ->
+                                    TempNumberBadge(
+                                        number = item.numero,
+                                        subLabel = "${item.apariciones}x",
+                                        isHot = true,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    val coldCard: @Composable () -> Unit = {
+                        GlassCard(highlightBorder = true) {
+                            Text("Números Fríos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                            Text("Mayor cantidad de sorteos seguidos sin salir", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                est.numerosFrios.forEach { item ->
+                                    TempNumberBadge(
+                                        number = item.numero,
+                                        subLabel = "${item.atrasoSorteos}s",
+                                        isHot = false,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (isTablet) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(Modifier.weight(1f)) { hotCard() }
+                            Box(Modifier.weight(1f)) { coldCard() }
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            hotCard()
+                            coldCard()
+                        }
+                    }
+                }
+            }
+
+            if (latestDrawForJur != null) {
+                item {
                     GlassCard {
-                        Text("Números Calientes", style = MaterialTheme.typography.titleMedium, color = HotCoral)
-                        Text("Mayor impulso en los últimos sorteos", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    "Último sorteo · ${latestDrawForJur.loteria.label}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    "${latestDrawForJur.fechaIso} · ${latestDrawForJur.turno.label}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            VerificationBadge(latestDrawForJur.estado)
+                        }
                         Spacer(Modifier.height(10.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            est.numerosCalientes.forEach { item ->
-                                TempNumberBadge(
-                                    number = item.numero,
-                                    subLabel = "${item.apariciones}x",
-                                    isHot = true,
+                            latestDrawForJur.numeros.take(4).forEachIndexed { idx, n ->
+                                DrawNumberCircle(
+                                    position = idx + 1,
+                                    number = n,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
                         }
                     }
                 }
-
-                val coldCard: @Composable () -> Unit = {
-                    GlassCard {
-                        Text("Números Fríos", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.secondary)
-                        Text("Mayor cantidad de sorteos sin salir", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            est.numerosFrios.forEach { item ->
-                                TempNumberBadge(
-                                    number = item.numero,
-                                    subLabel = "${item.atrasoSorteos}s",
-                                    isHot = false,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (isTablet) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.weight(1f)) { hotCard() }
-                        Box(Modifier.weight(1f)) { coldCard() }
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        hotCard()
-                        coldCard()
-                    }
-                }
             }
 
-            }
             if (est.evolucionTop.size >= 2) {
                 item {
                     GlassCard {
@@ -685,10 +936,14 @@ fun EstimacionesScreen(
             state.estadisticaOpuesta?.let { opp ->
                 item {
                     GlassCard {
-                        Text("Cruce rápido · ${opp.jurisdiccion.label}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            "Cruce rápido · ${opp.jurisdiccion.label}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = opp.candidatos.joinToString("  ·  ") { it.numero }.ifEmpty { "Calculando..." },
+                            text = opp.candidatos.joinToString("  ·  ") { it.numero }.ifEmpty { "Sin datos aún" },
                             style = NumericDisplayStyle,
                             color = MaterialTheme.colorScheme.secondary
                         )
@@ -701,6 +956,7 @@ fun EstimacionesScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HistorialScreen(
     state: MainUiState,
@@ -725,7 +981,7 @@ fun HistorialScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -733,7 +989,7 @@ fun HistorialScreen(
                 drawableRes = R.drawable.banner_dreams_clover,
                 title = "Historial Oficial",
                 subtitle = "${state.allDraws.size} sorteos guardados de Provincia y Ciudad",
-                height = 112.dp
+                height = 110.dp
             )
         }
         item {
@@ -742,7 +998,7 @@ fun HistorialScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                label = { Text("Buscar fecha (YYYY-MM-DD) o número") },
+                label = { Text("Buscar fecha (AAAA-MM-DD) o número") },
                 singleLine = true,
                 colors = appTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
@@ -752,28 +1008,31 @@ fun HistorialScreen(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(selected = filterJur == null, onClick = { filterJur = null }, label = { Text("Ambas") }, colors = appChipColors(), modifier = Modifier.heightIn(min = 48.dp))
+                FilterChip(selected = filterJur == null, onClick = { filterJur = null }, label = { Text("Ambas", maxLines = 1) }, colors = appChipColors(), modifier = Modifier.heightIn(min = 44.dp))
                 Jurisdiccion.entries.forEach { j ->
-                    FilterChip(selected = filterJur == j, onClick = { filterJur = j }, label = { Text(j.label) }, colors = appChipColors(), modifier = Modifier.heightIn(min = 48.dp))
+                    FilterChip(selected = filterJur == j, onClick = { filterJur = j }, label = { Text(j.label, maxLines = 1) }, colors = appChipColors(), modifier = Modifier.heightIn(min = 44.dp))
                 }
                 TurnoSorteo.entries.forEach { t ->
                     FilterChip(
                         selected = filterTurno == t,
                         onClick = { filterTurno = if (filterTurno == t) null else t },
-                        label = { Text(t.label) },
+                        label = { Text(t.label, maxLines = 1) },
                         colors = appChipColors(),
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        modifier = Modifier.heightIn(min = 44.dp)
                     )
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = { viewModel.exportCsv() }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(onClick = { viewModel.exportCsv() }, modifier = Modifier.heightIn(min = 44.dp)) {
                     Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Exportar CSV")
                 }
-                OutlinedButton(onClick = { viewModel.exportPdf() }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                OutlinedButton(onClick = { viewModel.exportPdf() }, modifier = Modifier.heightIn(min = 44.dp)) {
                     Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Exportar PDF")
@@ -788,7 +1047,7 @@ fun HistorialScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text("${draw.loteria.label} · ${draw.turno.label}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                         Text(draw.fechaIso, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -854,7 +1113,7 @@ fun SignificadosScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -863,13 +1122,13 @@ fun SignificadosScreen(
                 title = "Números y Sueños (00–99)",
                 subtitle = "Tabla tradicional con estadísticas de ${state.selectedJurisdiccion.label}",
                 badgeText = "SUEÑOS",
-                height = 118.dp
+                height = 114.dp
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                label = { Text("Buscar número (ej. 48) o sueño (ej. agua, perro)") },
+                label = { Text("Buscar número (ej. 48) o sueño (ej. agua)") },
                 singleLine = true,
                 colors = appTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
@@ -883,9 +1142,9 @@ fun SignificadosScreen(
                     FilterChip(
                         selected = selectedCategory == cat,
                         onClick = { selectedCategory = cat },
-                        label = { Text(cat) },
+                        label = { Text(cat, maxLines = 1) },
                         colors = appChipColors(),
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        modifier = Modifier.heightIn(min = 44.dp)
                     )
                 }
             }
@@ -908,19 +1167,33 @@ fun SignificadosScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            GoldNumberPill(number = item.significado.numero, size = 52.dp)
+                            GoldNumberPill(number = item.significado.numero, size = 48.dp)
                             if (item.enTopMotor) {
                                 Text("TOP", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
                             }
                         }
                         Spacer(Modifier.height(8.dp))
-                        Text(item.significado.significado, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-                        Text(item.significado.categoria, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            item.significado.significado,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            item.significado.categoria,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = "Salidas: ${item.apariciones} · Atraso: ${item.atrasoSorteos}",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -972,6 +1245,7 @@ fun SignificadosScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MisJugadasScreen(
     state: MainUiState,
@@ -990,7 +1264,7 @@ fun MisJugadasScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -999,7 +1273,7 @@ fun MisJugadasScreen(
                 title = "Mis Jugadas",
                 subtitle = "Boletas cifradas y control automático contra extractos",
                 badgeText = "BOLETAS",
-                height = 114.dp
+                height = 112.dp
             )
         }
         item {
@@ -1024,17 +1298,21 @@ fun MisJugadasScreen(
             GlassCard {
                 Text("Registrar boleta física", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Jurisdiccion.entries.forEach { j ->
-                        FilterChip(selected = jur == j, onClick = { jur = j }, label = { Text(j.label) }, colors = appChipColors(), modifier = Modifier.heightIn(min = 48.dp))
+                        FilterChip(selected = jur == j, onClick = { jur = j }, label = { Text(j.label, maxLines = 1) }, colors = appChipColors(), modifier = Modifier.heightIn(min = 44.dp))
                     }
                 }
+                Spacer(Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     TurnoSorteo.entries.forEach { t ->
-                        FilterChip(selected = turno == t, onClick = { turno = t }, label = { Text(t.label) }, colors = appChipColors(), modifier = Modifier.heightIn(min = 48.dp))
+                        FilterChip(selected = turno == t, onClick = { turno = t }, label = { Text(t.label, maxLines = 1) }, colors = appChipColors(), modifier = Modifier.heightIn(min = 44.dp))
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -1075,7 +1353,7 @@ fun MisJugadasScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text("${ticket.jurisdiccion.label} · ${ticket.turno.label} (${ticket.fechaIso})", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                         Text("Apostado: $ ${ticket.montoArs.toInt()} ARS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(6.dp))
@@ -1113,6 +1391,7 @@ fun MisJugadasScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FuentesYAjustesScreen(
     state: MainUiState,
@@ -1129,7 +1408,7 @@ fun FuentesYAjustesScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -1148,9 +1427,17 @@ fun FuentesYAjustesScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Estado técnico de fuentes", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    OutlinedButton(onClick = { viewModel.refreshFromSources(true) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("Probar ahora")
+                    Text(
+                        "Estado técnico de fuentes",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    OutlinedButton(
+                        onClick = { viewModel.refreshFromSources(true) },
+                        modifier = Modifier.heightIn(min = 44.dp)
+                    ) {
+                        Text("Probar ahora", maxLines = 1)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -1160,9 +1447,10 @@ fun FuentesYAjustesScreen(
                     state.fuentesSalud.forEach { src ->
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(src.nombre, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                                 Text("${src.jurisdiccion} · ${src.detalle} (${src.latenciaMs}ms)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -1181,14 +1469,17 @@ fun FuentesYAjustesScreen(
             GlassCard {
                 Text("Apariencia y Calendario", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     ThemeMode.entries.forEach { tm ->
                         FilterChip(
                             selected = state.config.themeMode == tm,
                             onClick = { viewModel.updateConfig { it.copy(themeMode = tm) } },
-                            label = { Text(tm.label) },
+                            label = { Text(tm.label, maxLines = 1) },
                             colors = appChipColors(),
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            modifier = Modifier.heightIn(min = 44.dp)
                         )
                     }
                 }
@@ -1198,7 +1489,7 @@ fun FuentesYAjustesScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text("Modo Feriado (sin sorteos)", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                         Text("Desactiva predicciones de sorteo en días no laborables.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -1231,15 +1522,15 @@ fun FuentesYAjustesScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { viewModel.updateConfig { it.copy(morningHour = if (it.morningHour == 9) 8 else 9) } },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        modifier = Modifier.weight(1f).heightIn(min = 46.dp)
                     ) {
-                        Text("Mañana: ${state.config.morningHour}:00")
+                        Text("Mañana: ${state.config.morningHour}:00", maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = { viewModel.updateConfig { it.copy(nightHour = if (it.nightHour == 23) 22 else 23) } },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        modifier = Modifier.weight(1f).heightIn(min = 46.dp)
                     ) {
-                        Text("Noche: ${state.config.nightHour}:00")
+                        Text("Noche: ${state.config.nightHour}:00", maxLines = 1)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -1260,9 +1551,9 @@ fun FuentesYAjustesScreen(
                                     cfg.copy(mutedDays = next)
                                 }
                             },
-                            label = { Text(if (muted) "$lbl (Sil.)" else lbl) },
+                            label = { Text(if (muted) "$lbl (Sil.)" else lbl, maxLines = 1) },
                             colors = appChipColors(),
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            modifier = Modifier.heightIn(min = 44.dp)
                         )
                     }
                 }
@@ -1282,12 +1573,12 @@ fun FuentesYAjustesScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://saberjugar.gob.ar/"))) },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                    ) { Text("Saber Jugar") }
+                        modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                    ) { Text("Saber Jugar", maxLines = 1) }
                     OutlinedButton(
                         onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.loteria.gba.gov.ar/"))) },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                    ) { Text("Lotería PBA") }
+                        modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                    ) { Text("Lotería PBA", maxLines = 1) }
                 }
             }
         }

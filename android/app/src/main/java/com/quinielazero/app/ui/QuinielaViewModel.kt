@@ -3,6 +3,7 @@ package com.quinielazero.app.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import com.quinielazero.app.core.analytics.StatisticalEngine
 import com.quinielazero.app.core.calendar.CalendarDayStatus
 import com.quinielazero.app.core.calendar.SorteoCalendarProvider
@@ -41,12 +42,17 @@ import com.quinielazero.app.data.local.QuinielaDatabase
 import com.quinielazero.app.data.local.QuinielaPlusBootstrap
 import com.quinielazero.app.data.local.QuinielaPlusPrefsStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -100,7 +106,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
 
     // Almacenamiento exclusivo del módulo Quiniela Plus
     private val plusPrefsStore by lazy { QuinielaPlusPrefsStore(application) }
-    private val plusBootstrap by lazy { QuinielaPlusBootstrap(application, db.plusSorteoDao(), plusPrefsStore) }
+    private val plusBootstrap by lazy { QuinielaPlusBootstrap(application, db, plusPrefsStore) }
 
     private val selectedJurisdiccion = MutableStateFlow(Jurisdiccion.PROVINCIA)
     private val selectedVentana = MutableStateFlow(VentanaAnalisis.DIAS_90)
@@ -120,6 +126,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     // Flujos exclusivos del módulo Quiniela Plus
     private val plusReadyState = MutableStateFlow(false)
     private val plusActiveSubTabState = MutableStateFlow(PlusSubTab.CONTROL_JUGADAS)
+    @Volatile
     private var plusInitStarted = false
     private val plusJugadasRawState = MutableStateFlow<List<PlusJugada>>(emptyList())
     private val plusReglasState = MutableStateFlow(PlusReglasPremios())
@@ -130,15 +137,23 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     private val plusPendingMappingState = MutableStateFlow<PlusCsvMappingSuggestion?>(null)
     private val plusEditingJugadaState = MutableStateFlow<PlusJugada?>(null)
 
-    private val drawsFlow = db.sorteoDao().observeAll().map { list ->
-        list.mapNotNull { it.toDomain() }
-    }.catch { emit(emptyList()) }
-    private val healthFlow = db.fuenteSaludDao().observeAll().map { list ->
-        list.map { it.toDomain() }
-    }.catch { emit(emptyList()) }
-    private val plusHistoryFlow = db.plusSorteoDao().observeAll().map { list ->
-        list.map { it.toDomain() }
-    }.catch { emit(emptyList()) }
+    private val drawsFlow = db.sorteoDao().observeAll()
+        .conflate()
+        .map { list -> list.mapNotNull { it.toDomain() } }
+        .flowOn(Dispatchers.Default)
+        .catch { emit(emptyList()) }
+
+    private val healthFlow = db.fuenteSaludDao().observeAll()
+        .conflate()
+        .map { list -> list.map { it.toDomain() } }
+        .flowOn(Dispatchers.Default)
+        .catch { emit(emptyList()) }
+
+    private val plusHistoryFlow = db.plusSorteoDao().observeAll()
+        .conflate()
+        .map { list -> list.map { it.toDomain() } }
+        .flowOn(Dispatchers.Default)
+        .catch { emit(emptyList()) }
 
     private val plusNavPairFlow = combine(plusReadyState, plusActiveSubTabState) { ready, tab -> ready to tab }
 
@@ -189,133 +204,192 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
             editingJugada = editing,
             defaultFechaIso = calendarProvider.todayArgentina().toString()
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), QuinielaPlusUiState(defaultFechaIso = calendarProvider.todayArgentina().toString()))
+    }.conflate()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            QuinielaPlusUiState(defaultFechaIso = calendarProvider.todayArgentina().toString())
+        )
 
-    val uiState: StateFlow<MainUiState> = combine(
+    private val meaningsStatsFlow: Flow<List<NumeroConStats>> = combine(
+        drawsFlow,
+        selectedJurisdiccion,
+        statResult
+    ) { draws, jur, stat ->
+        buildMeaningsStats(draws, jur, stat)
+    }.conflate().flowOn(Dispatchers.Default)
+
+    private val evaluatedTicketsFlow: Flow<List<BoletaJugada>> = combine(
+        ticketsState,
+        drawsFlow
+    ) { tickets, draws ->
+        evaluateTicketsAgainstDraws(tickets, draws)
+    }.conflate().flowOn(Dispatchers.Default)
+
+    private val plusEvaluacionFlow: Flow<PlusEvaluacion> = combine(
+        plusNumbersState,
+        plusBoletasCount,
+        drawsFlow
+    ) { plusNums, plusCnt, draws ->
+        val latestNoctProv = draws.firstOrNull {
+            it.loteria == Jurisdiccion.PROVINCIA && it.turno == TurnoSorteo.NOCTURNA
+        }
+        if (plusNums.size == 8 && latestNoctProv != null) {
+            QuinielaPlusEngine.controlarContraNocturnaProvincia(
+                plusNums,
+                latestNoctProv,
+                plusCnt * QuinielaPlusEngine.DEFAULT_TICKET_COST_ARS
+            )
+        } else {
+            QuinielaPlusEngine.validarCombinacion(plusNums, plusCnt)
+        }
+    }.conflate().flowOn(Dispatchers.Default)
+
+    private val coreMetaFlow = combine(
         isBootstrapping,
         isSyncing,
         selectedJurisdiccion,
         selectedVentana,
-        drawsFlow,
-        ticketsState,
-        plusNumbersState,
-        plusBoletasCount,
-        healthFlow,
         configState,
         syncBanner,
         offlineMode,
-        toastMessage,
+        toastMessage
+    ) { v ->
+        CoreMeta(
+            booting = v[0] as Boolean,
+            syncing = v[1] as Boolean,
+            jur = v[2] as Jurisdiccion,
+            win = v[3] as VentanaAnalisis,
+            cfg = v[4] as ConfiguracionApp,
+            banner = v[5] as String,
+            offline = v[6] as Boolean,
+            toast = v[7] as String?
+        )
+    }
+
+    val uiState: StateFlow<MainUiState> = combine(
+        coreMetaFlow,
+        drawsFlow,
+        meaningsStatsFlow,
+        evaluatedTicketsFlow,
+        plusNumbersState,
+        plusEvaluacionFlow,
+        plusModuleFlow,
+        healthFlow,
         statResult,
-        oppositeResult,
-        plusModuleFlow
+        oppositeResult
     ) { values ->
-        val booting = values[0] as Boolean
-        val syncing = values[1] as Boolean
-        val jur = values[2] as Jurisdiccion
-        val win = values[3] as VentanaAnalisis
+        val meta = values[0] as CoreMeta
         @Suppress("UNCHECKED_CAST")
-        val draws = values[4] as List<SorteoDomain>
+        val draws = values[1] as List<SorteoDomain>
         @Suppress("UNCHECKED_CAST")
-        val tickets = values[5] as List<BoletaJugada>
+        val meaningsStats = values[2] as List<NumeroConStats>
         @Suppress("UNCHECKED_CAST")
-        val plusNums = values[6] as List<String>
-        val plusCnt = values[7] as Int
+        val evaluatedTickets = values[3] as List<BoletaJugada>
         @Suppress("UNCHECKED_CAST")
-        val health = values[8] as List<FuenteSaludInfo>
-        val cfg = values[9] as ConfiguracionApp
-        val banner = values[10] as String
-        val offline = values[11] as Boolean
-        val toast = values[12] as String?
-        val stat = values[13] as ResultadoEstadistico?
-        val oppStat = values[14] as ResultadoEstadistico?
-        val plusModule = values[15] as QuinielaPlusUiState
-
-        val latestNoctProv = draws.firstOrNull { it.loteria == Jurisdiccion.PROVINCIA && it.turno == TurnoSorteo.NOCTURNA }
-        val plusEval = if (plusNums.size == 8 && latestNoctProv != null) {
-            QuinielaPlusEngine.controlarContraNocturnaProvincia(plusNums, latestNoctProv, plusCnt * QuinielaPlusEngine.DEFAULT_TICKET_COST_ARS)
-        } else {
-            QuinielaPlusEngine.validarCombinacion(plusNums, plusCnt)
-        }
-
-        val meaningsStats = buildMeaningsStats(draws, jur, stat)
+        val plusNums = values[4] as List<String>
+        val plusEval = values[5] as PlusEvaluacion
+        val plusModule = values[6] as QuinielaPlusUiState
+        @Suppress("UNCHECKED_CAST")
+        val health = values[7] as List<FuenteSaludInfo>
+        val stat = values[8] as ResultadoEstadistico?
+        val oppStat = values[9] as ResultadoEstadistico?
 
         MainUiState(
-            isBootstrapping = booting,
-            isSyncing = syncing,
-            selectedJurisdiccion = jur,
-            selectedVentana = win,
+            isBootstrapping = meta.booting,
+            isSyncing = meta.syncing,
+            selectedJurisdiccion = meta.jur,
+            selectedVentana = meta.win,
             calendarStatus = calendarProvider.getDayStatus(),
             estadistica = stat,
             estadisticaOpuesta = oppStat,
             allDraws = draws,
             significadosConStats = meaningsStats,
-            tickets = evaluateTicketsAgainstDraws(tickets, draws),
+            tickets = evaluatedTickets,
             plusNumbers = plusNums,
             plusEvaluacion = plusEval,
             plusModule = plusModule,
             fuentesSalud = health,
-            config = cfg,
-            syncStatusBanner = banner,
-            offlineMode = offline,
-            toastMessage = toast
+            config = meta.cfg,
+            syncStatusBanner = meta.banner,
+            offlineMode = meta.offline,
+            toastMessage = meta.toast
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainUiState())
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, MainUiState())
 
     init {
         viewModelScope.launch {
-            val (loadedCfg, loadedTickets, loadedTab, loadedJugadas, loadedReglas, loadedPesos) = withContext(Dispatchers.IO) {
+            val payload = withContext(Dispatchers.IO) {
                 val cfg = runCatching { ticketStore.loadConfig() }.getOrElse { ConfiguracionApp() }
                 val tks = runCatching { ticketStore.loadTickets() }.getOrElse { emptyList() }
                 val tab = runCatching { plusPrefsStore.loadActiveSubTab() }.getOrElse { PlusSubTab.CONTROL_JUGADAS }
                 val jugs = runCatching { plusPrefsStore.loadJugadas() }.getOrElse { emptyList() }
                 val regs = runCatching { plusPrefsStore.loadReglas() }.getOrElse { PlusReglasPremios() }
                 val pes = runCatching { plusPrefsStore.loadPesos() }.getOrElse { PlusPesosMotor() }
-                listOf(cfg, tks, tab, jugs, regs, pes)
-            }.let { list ->
-                @Suppress("UNCHECKED_CAST")
-                InitPayload(
-                    cfg = list[0] as ConfiguracionApp,
-                    tickets = list[1] as List<BoletaJugada>,
-                    tab = list[2] as PlusSubTab,
-                    jugadas = list[3] as List<PlusJugada>,
-                    reglas = list[4] as PlusReglasPremios,
-                    pesos = list[5] as PlusPesosMotor
+                InitPayload(cfg, tks, tab, jugs, regs, pes)
+            }
+            configState.value = payload.cfg
+            ticketsState.value = payload.tickets
+            plusActiveSubTabState.value = payload.tab
+            plusJugadasRawState.value = payload.jugadas
+            plusReglasState.value = payload.reglas
+            plusPesosState.value = payload.pesos
+
+            // Siembra atómica única en IO antes de sincronizar red, para arranque instantáneo sin locks
+            withContext(Dispatchers.IO) {
+                runCatching { HistorialBootstrap(getApplication(), db).ensureSeededFromAssets() }
+                plusInitStarted = true
+                runCatching { plusBootstrap.ensureInitialized() }
+            }
+            plusReadyState.value = true
+            isBootstrapping.value = false
+
+            runCatching {
+                com.quinielazero.app.notifications.NotificationScheduler.scheduleAll(
+                    getApplication(),
+                    configState.value
                 )
             }
-            configState.value = loadedCfg
-            ticketsState.value = loadedTickets
-            plusActiveSubTabState.value = loadedTab
-            plusJugadasRawState.value = loadedJugadas
-            plusReglasState.value = loadedReglas
-            plusPesosState.value = loadedPesos
 
-            runCatching { HistorialBootstrap(getApplication(), db).ensureSeededFromAssets() }
-            isBootstrapping.value = false
-            runCatching { com.quinielazero.app.notifications.NotificationScheduler.scheduleAll(getApplication(), configState.value) }
+            // Sincronización de red en segundo plano sin bloquear el arranque local
+            refreshFromSources(includeDirectScrape = true)
 
             combine(drawsFlow, selectedJurisdiccion, selectedVentana, configState) { draws, jur, win, cfg ->
                 Quad(draws, jur, win, cfg)
-            }.collect { (draws, jur, win, cfg) ->
-                calendarProvider.updateHolidayConfig(cfg.holidayMode, cfg.holidayDates)
-                calendarProvider.calibrateFromHistory(draws)
-                statResult.value = statisticalEngine.analyze(
-                    allDraws = draws,
-                    jurisdiccion = jur,
-                    ventana = win,
-                    topCount = cfg.topCount,
-                    avoidImmediateRepeat = cfg.avoidImmediateRepeat,
-                    includeCrossJurisdiction = cfg.includeCrossJurisdiction
-                )
-                val opp = if (jur == Jurisdiccion.PROVINCIA) Jurisdiccion.CIUDAD else Jurisdiccion.PROVINCIA
-                oppositeResult.value = statisticalEngine.analyze(
-                    allDraws = draws,
-                    jurisdiccion = opp,
-                    ventana = win,
-                    topCount = cfg.topCount,
-                    avoidImmediateRepeat = cfg.avoidImmediateRepeat,
-                    includeCrossJurisdiction = cfg.includeCrossJurisdiction
-                )
-                plusBootstrap.syncFromNocturnaProvincia(draws)
+            }.conflate().collect { (draws, jur, win, cfg) ->
+                withContext(Dispatchers.Default) {
+                    calendarProvider.updateHolidayConfig(cfg.holidayMode, cfg.holidayDates)
+                    calendarProvider.calibrateFromHistory(draws)
+                    val opp = if (jur == Jurisdiccion.PROVINCIA) Jurisdiccion.CIUDAD else Jurisdiccion.PROVINCIA
+                    coroutineScope {
+                        val mainJob = async {
+                            statisticalEngine.analyze(
+                                allDraws = draws,
+                                jurisdiccion = jur,
+                                ventana = win,
+                                topCount = cfg.topCount,
+                                avoidImmediateRepeat = cfg.avoidImmediateRepeat,
+                                includeCrossJurisdiction = cfg.includeCrossJurisdiction
+                            )
+                        }
+                        val oppJob = async {
+                            statisticalEngine.analyze(
+                                allDraws = draws,
+                                jurisdiccion = opp,
+                                ventana = win,
+                                topCount = cfg.topCount,
+                                avoidImmediateRepeat = cfg.avoidImmediateRepeat,
+                                includeCrossJurisdiction = cfg.includeCrossJurisdiction
+                            )
+                        }
+                        statResult.value = mainJob.await()
+                        oppositeResult.value = oppJob.await()
+                    }
+                }
+                withContext(Dispatchers.IO) {
+                    runCatching { plusBootstrap.syncFromNocturnaProvincia(draws) }
+                }
             }
         }
 
@@ -323,7 +397,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             combine(plusHistoryFlow, plusVentanaState, plusPesosState, plusTopCombosState) { hist, win, pesos, topN ->
                 Quad(hist, win, pesos, topN)
-            }.collect { (hist, win, pesos, topN) ->
+            }.conflate().collect { (hist, win, pesos, topN) ->
                 val computed = withContext(Dispatchers.Default) {
                     QuinielaPlusAnalyticsEngine.analyze(
                         allDrawsDesc = hist,
@@ -335,8 +409,6 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
                 plusAnalisisState.value = computed
             }
         }
-
-        refreshFromSources(includeDirectScrape = true)
     }
 
     private fun buildMeaningsStats(
@@ -344,15 +416,18 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
         jur: Jurisdiccion,
         stat: ResultadoEstadistico?
     ): List<NumeroConStats> {
-        val jurDraws = draws.filter { it.loteria == jur }
         val counts = IntArray(100)
         val lastIdx = IntArray(100) { -1 }
         val lastDate = Array(100) { "--" }
+        val seen = BooleanArray(100)
+        var jurCount = 0
 
-        jurDraws.forEachIndexed { idx, d ->
-            val seen = BooleanArray(100)
-            d.numeros.forEach { num4 ->
-                val n2 = num4.takeLast(2).toIntOrNull() ?: return@forEach
+        for (d in draws) {
+            if (d.loteria != jur) continue
+            val idx = jurCount++
+            seen.fill(false)
+            for (num4 in d.numeros) {
+                val n2 = num4.takeLast(2).toIntOrNull() ?: continue
                 if (n2 in 0..99) {
                     counts[n2]++
                     if (!seen[n2]) {
@@ -368,7 +443,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
         val topSet = stat?.candidatos?.map { it.numero }?.toSet().orEmpty()
         return QuinielaMeanings.todos.map { sig ->
             val idxNum = sig.numero.toIntOrNull() ?: 0
-            val gap = if (lastIdx[idxNum] >= 0) lastIdx[idxNum] else jurDraws.size
+            val gap = if (lastIdx[idxNum] >= 0) lastIdx[idxNum] else jurCount
             NumeroConStats(
                 significado = sig,
                 apariciones = counts[idxNum],
@@ -380,8 +455,16 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun evaluateTicketsAgainstDraws(tickets: List<BoletaJugada>, draws: List<SorteoDomain>): List<BoletaJugada> {
+        if (tickets.isEmpty()) return emptyList()
+        val drawByKey = HashMap<String, SorteoDomain>(tickets.size * 2)
+        val neededDates = tickets.mapTo(HashSet()) { it.fechaIso }
+        for (d in draws) {
+            if (d.fechaIso in neededDates) {
+                drawByKey["${d.loteria.dbValue}_${d.fechaIso}_${d.turno.dbValue}"] = d
+            }
+        }
         return tickets.map { t ->
-            val match = draws.find { it.loteria == t.jurisdiccion && it.fechaIso == t.fechaIso && it.turno == t.turno }
+            val match = drawByKey["${t.jurisdiccion.dbValue}_${t.fechaIso}_${t.turno.dbValue}"]
             if (match == null) {
                 t
             } else {
@@ -432,9 +515,13 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     fun updateConfig(transform: (ConfiguracionApp) -> ConfiguracionApp) {
         val updated = transform(configState.value)
         configState.value = updated
-        ticketStore.saveConfig(updated)
         calendarProvider.updateHolidayConfig(updated.holidayMode, updated.holidayDates)
-        com.quinielazero.app.notifications.NotificationScheduler.scheduleAll(getApplication(), updated)
+        viewModelScope.launch(Dispatchers.IO) {
+            ticketStore.saveConfig(updated)
+            runCatching {
+                com.quinielazero.app.notifications.NotificationScheduler.scheduleAll(getApplication(), updated)
+            }
+        }
     }
 
     fun addTicket(jurisdiccion: Jurisdiccion, turno: TurnoSorteo, rawNumbers: String, montoArs: Double) {
@@ -457,14 +544,14 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
         )
         val updated = listOf(boleta) + ticketsState.value
         ticketsState.value = updated
-        ticketStore.saveTickets(updated)
+        viewModelScope.launch(Dispatchers.IO) { ticketStore.saveTickets(updated) }
         toastMessage.value = "Boleta guardada de forma cifrada."
     }
 
     fun deleteTicket(id: String) {
         val updated = ticketsState.value.filterNot { it.id == id }
         ticketsState.value = updated
-        ticketStore.saveTickets(updated)
+        viewModelScope.launch(Dispatchers.IO) { ticketStore.saveTickets(updated) }
     }
 
     fun togglePlusNumber(num2: String) {
@@ -505,7 +592,9 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     // -------------------------------------------------------------------------
     fun selectPlusSubTab(tab: PlusSubTab) {
         plusActiveSubTabState.value = tab
-        plusPrefsStore.saveActiveSubTab(tab)
+        viewModelScope.launch(Dispatchers.IO) {
+            plusPrefsStore.saveActiveSubTab(tab)
+        }
     }
 
     fun onQuinielaPlusOpened() {
@@ -568,7 +657,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
         }.sortedByDescending { it.fechaIso }
 
         plusJugadasRawState.value = updated
-        plusPrefsStore.saveJugadas(updated)
+        viewModelScope.launch(Dispatchers.IO) { plusPrefsStore.saveJugadas(updated) }
         plusEditingJugadaState.value = null
         toastMessage.value = if (editing != null) "Jugada Plus actualizada." else "Jugada Plus guardada y evaluada."
         return true
@@ -588,7 +677,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     fun deletePlusJugada(id: String) {
         val updated = plusJugadasRawState.value.filterNot { it.id == id }
         plusJugadasRawState.value = updated
-        plusPrefsStore.saveJugadas(updated)
+        viewModelScope.launch(Dispatchers.IO) { plusPrefsStore.saveJugadas(updated) }
         if (plusEditingJugadaState.value?.id == id) {
             plusEditingJugadaState.value = null
         }
@@ -628,7 +717,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     fun updatePlusReglasPremios(transform: (PlusReglasPremios) -> PlusReglasPremios) {
         val updated = transform(plusReglasState.value)
         plusReglasState.value = updated
-        plusPrefsStore.saveReglas(updated)
+        viewModelScope.launch(Dispatchers.IO) { plusPrefsStore.saveReglas(updated) }
     }
 
     fun cargarCombinacionEnControl(numeros: List<String>) {
@@ -681,7 +770,9 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
         val nuevos = sorteos.count { it.fechaIso !in existingDates }
         val actualizados = sorteos.size - nuevos
         val entities = sorteos.map { PlusSorteoEntity.fromDomain(it) }
-        entities.chunked(400).forEach { chunk -> db.plusSorteoDao().upsertAll(chunk) }
+        db.withTransaction {
+            entities.chunked(400).forEach { chunk -> db.plusSorteoDao().upsertAll(chunk) }
+        }
         val skipNote = if (skippedRows > 0) " ($skippedRows filas omitidas)" else ""
         toastMessage.value = "Importación $sourceLabel: +$nuevos nuevos, $actualizados actualizados por fecha$skipNote."
     }
@@ -731,7 +822,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
 
     fun updatePlusPesos(pesos: PlusPesosMotor) {
         plusPesosState.value = pesos
-        plusPrefsStore.savePesos(pesos)
+        viewModelScope.launch(Dispatchers.IO) { plusPrefsStore.savePesos(pesos) }
     }
 
     fun setPlusTopCombinaciones(count: Int) {
@@ -761,6 +852,16 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
 
 private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
+private data class CoreMeta(
+    val booting: Boolean,
+    val syncing: Boolean,
+    val jur: Jurisdiccion,
+    val win: VentanaAnalisis,
+    val cfg: ConfiguracionApp,
+    val banner: String,
+    val offline: Boolean,
+    val toast: String?
+)
 
 private data class InitPayload(
     val cfg: ConfiguracionApp,

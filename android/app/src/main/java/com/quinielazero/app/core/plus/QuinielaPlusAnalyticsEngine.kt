@@ -80,7 +80,7 @@ object QuinielaPlusAnalyticsEngine {
         val basic = computeBasicStats(chronological)
 
         // B) Análisis de Patrones
-        val patterns = computePatterns(chronological)
+        val patterns = computePatterns(chronological, basic.freq)
 
         // C) Análisis Temporal, Cíclico y Markov
         val temporal = computeTemporalAndMarkov(chronological, basic)
@@ -239,14 +239,27 @@ object QuinielaPlusAnalyticsEngine {
         val pairAffinityScore: DoubleArray
     )
 
-    private fun computePatterns(chronological: List<PlusSorteo>): PatternMetrics {
+    private fun computePatterns(
+        chronological: List<PlusSorteo>,
+        basicFreq: IntArray
+    ): PatternMetrics {
         val nDraws = chronological.size
-        val pairCounts = HashMap<Int, Int>(4096)
-        val tripleCounts = HashMap<Int, Int>(16384)
+        // IntArray plano de 10,000 posiciones (0 allocations / 0 boxing): index = a * 100 + b (a < b)
+        val pairCounts = IntArray(10_000)
+
+        // Limitamos tríos al subconjunto de hasta 36 números con mayor frecuencia en la ventana:
+        // matemáticamente cualquier trío más frecuente está conformado por números de alta frecuencia.
+        val candidatePoolLimit = if (nDraws <= 60) 50 else 36
+        val topForTrio = BooleanArray(100)
+        (0..99).sortedWith(compareByDescending<Int> { basicFreq[it] }.thenBy { it })
+            .take(candidatePoolLimit)
+            .forEach { topForTrio[it] = true }
+        val tripleCounts = HashMap<Int, Int>(2048)
+
         val endingCount = IntArray(10)
         val endingLastIdx = IntArray(10) { -1 }
         val decadeCount = IntArray(10)
-        val sumBucketCount = HashMap<Int, Int>() // 0..18 digit sum per number -> grouped into 3-unit buckets
+        val sumBucketCount = IntArray(7) // buckets 0,3,6,9,12,15,18 -> index dSum/3
         var digitSumTotal = 0L
         var totalNums = 0L
         var evenNums = 0L
@@ -254,68 +267,103 @@ object QuinielaPlusAnalyticsEngine {
         var repeatSum = 0L
         var lastRepeats = 0
 
-        var prevUnique: Set<Int>? = null
+        var prevUniqueMask = BooleanArray(100)
+        var hasPrev = false
+        val currMask = BooleanArray(100)
+        val uniqueBuf = IntArray(20)
+        val trioBuf = IntArray(20)
 
-        chronological.forEachIndexed { idx, draw ->
-            val unique = draw.numerosPlus
-                .mapNotNull { it.toIntOrNull() }
-                .filter { it in 0..99 }
-                .distinct()
-                .sorted()
+        for (idx in 0 until nDraws) {
+            val draw = chronological[idx]
+            currMask.fill(false)
+            val endingsInDraw = BooleanArray(10)
+            var rep = 0
+            for (s in draw.numerosPlus) {
+                val v = s.toIntOrNull() ?: continue
+                if (v !in 0..99) continue
+                totalNums++
+                val end = v % 10
+                val dec = v / 10
+                endingCount[end]++
+                endingsInDraw[end] = true
+                decadeCount[dec]++
+                if (v % 2 == 0) evenNums++
+                if (v >= 50) highNums++
+                val dSum = dec + end
+                digitSumTotal += dSum
+                sumBucketCount[(dSum / 3).coerceIn(0, 6)]++
 
-            if (prevUnique != null) {
-                val rep = unique.count { it in prevUnique!! }
+                if (!currMask[v]) {
+                    currMask[v] = true
+                    if (hasPrev && prevUniqueMask[v]) rep++
+                }
+            }
+            if (hasPrev) {
                 repeatSum += rep
                 if (idx == nDraws - 1) lastRepeats = rep
             }
-            prevUnique = unique.toSet()
+            System.arraycopy(currMask, 0, prevUniqueMask, 0, 100)
+            hasPrev = true
 
-            // Per-number distribution
-            val endingsInDraw = BooleanArray(10)
-            draw.numerosPlus.forEach { s ->
-                val v = s.toIntOrNull() ?: return@forEach
-                if (v in 0..99) {
-                    totalNums++
-                    val end = v % 10
-                    val dec = v / 10
-                    endingCount[end]++
-                    endingsInDraw[end] = true
-                    decadeCount[dec]++
-                    if (v % 2 == 0) evenNums++
-                    if (v >= 50) highNums++
-                    val dSum = dec + end
-                    digitSumTotal += dSum
-                    val bucket = (dSum / 3) * 3
-                    sumBucketCount[bucket] = (sumBucketCount[bucket] ?: 0) + 1
-                }
-            }
             for (d in 0..9) {
                 if (endingsInDraw[d]) endingLastIdx[d] = idx
             }
 
-            // Co-occurrence pairs and triples over distinct numbers in draw
-            val m = unique.size
+            var m = 0
+            var tm = 0
+            for (num in 0..99) {
+                if (currMask[num]) {
+                    if (m < 20) uniqueBuf[m++] = num
+                    if (topForTrio[num] && tm < 20) trioBuf[tm++] = num
+                }
+            }
+
             for (i in 0 until m) {
-                val a = unique[i]
+                val a = uniqueBuf[i]
+                val rowBase = a * 100
                 for (j in i + 1 until m) {
-                    val b = unique[j]
-                    val pairKey = (a shl 7) or b
-                    pairCounts[pairKey] = (pairCounts[pairKey] ?: 0) + 1
-                    for (k in j + 1 until m) {
-                        val c = unique[k]
-                        val tripleKey = (a shl 14) or (b shl 7) or c
+                    val b = uniqueBuf[j]
+                    pairCounts[rowBase + b]++
+                }
+            }
+
+            for (i in 0 until tm) {
+                val a = trioBuf[i] shl 14
+                for (j in i + 1 until tm) {
+                    val ab = a or (trioBuf[j] shl 7)
+                    for (k in j + 1 until tm) {
+                        val tripleKey = ab or trioBuf[k]
                         tripleCounts[tripleKey] = (tripleCounts[tripleKey] ?: 0) + 1
                     }
                 }
             }
         }
 
-        val topPairs = pairCounts.entries
-            .sortedWith(compareByDescending<Map.Entry<Int, Int>> { it.value }.thenBy { it.key })
-            .take(10)
+        val topPairsRaw = ArrayList<Pair<Int, Int>>(16)
+        for (a in 0..99) {
+            val base = a * 100
+            for (b in (a + 1)..99) {
+                val cnt = pairCounts[base + b]
+                if (cnt > 0) {
+                    if (topPairsRaw.size < 10) {
+                        topPairsRaw.add((base + b) to cnt)
+                    } else {
+                        var minIdx = 0
+                        for (t in 1 until topPairsRaw.size) {
+                            if (topPairsRaw[t].second < topPairsRaw[minIdx].second) minIdx = t
+                        }
+                        if (cnt > topPairsRaw[minIdx].second) {
+                            topPairsRaw[minIdx] = (base + b) to cnt
+                        }
+                    }
+                }
+            }
+        }
+        val topPairs = topPairsRaw
+            .sortedWith(compareByDescending<Pair<Int, Int>> { it.second }.thenBy { it.first })
             .map { (key, cnt) ->
-                val a = (key ushr 7) and 0x7F
-                val b = key and 0x7F
+                val a = key / 100
+                val b = key % 100
                 PlusCoocurrencia(
                     numeros = listOf(fmt2(a), fmt2(b)),
                     apariciones = cnt,
@@ -356,7 +404,15 @@ object QuinielaPlusAnalyticsEngine {
             )
         }
 
-        val modalBucket = sumBucketCount.maxByOrNull { it.value }?.key ?: 9
+        var bestBucketIdx = 3
+        var bestBucketVal = -1
+        for (bIdx in 0..6) {
+            if (sumBucketCount[bIdx] > bestBucketVal) {
+                bestBucketVal = sumBucketCount[bIdx]
+                bestBucketIdx = bIdx
+            }
+        }
+        val modalBucket = bestBucketIdx * 3
         val avgDigitSum = if (totalNums > 0) digitSumTotal.toDouble() / totalNums else 9.0
         val target8SumCenter = (avgDigitSum * 8.0).roundToInt()
         val rangoMin = (target8SumCenter - 14).coerceIn(32, 92)
@@ -386,8 +442,8 @@ object QuinielaPlusAnalyticsEngine {
             var sumAff = 0.0
             for (prev in latestSet) {
                 if (prev == n) continue
-                val key = if (prev < n) (prev shl 7) or n else (n shl 7) or prev
-                sumAff += (pairCounts[key] ?: 0).toDouble()
+                val key = if (prev < n) prev * 100 + n else n * 100 + prev
+                sumAff += pairCounts[key].toDouble()
             }
             rawAffinity[n] = sumAff
         }

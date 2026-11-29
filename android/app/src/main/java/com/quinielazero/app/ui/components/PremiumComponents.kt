@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -42,6 +43,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -100,13 +102,13 @@ fun LuckyBannerCard(
     title: String,
     subtitle: String,
     badgeText: String? = null,
-    height: Dp = 132.dp,
+    height: Dp = 118.dp,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(height),
+            .heightIn(min = height),
         shape = RoundedCornerShape(22.dp),
         color = Color(0xFF051810),
         contentColor = Color.White,
@@ -116,22 +118,22 @@ fun LuckyBannerCard(
         ),
         tonalElevation = 6.dp
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxWidth().heightIn(min = height)) {
             Image(
                 painter = painterResource(id = drawableRes),
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.matchParentSize()
             )
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .matchParentSize()
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                Color(0xFF03110B).copy(alpha = 0.90f),
-                                Color(0xFF04160E).copy(alpha = 0.56f),
-                                Color.Transparent
+                                Color(0xFF03110B).copy(alpha = 0.94f),
+                                Color(0xFF04160E).copy(alpha = 0.78f),
+                                Color(0xFF04160E).copy(alpha = 0.36f)
                             )
                         )
                     )
@@ -139,8 +141,8 @@ fun LuckyBannerCard(
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .fillMaxWidth(0.62f)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .fillMaxWidth(0.92f)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.Center
             ) {
                 if (badgeText != null) {
@@ -155,6 +157,8 @@ fun LuckyBannerCard(
                             style = MaterialTheme.typography.labelMedium,
                             color = GoldBright,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                         )
                     }
@@ -165,14 +169,16 @@ fun LuckyBannerCard(
                     style = MaterialTheme.typography.titleLarge,
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 2
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFFD4ECE0),
-                    maxLines = 2
+                    color = Color(0xFFE0F4EA),
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -182,7 +188,7 @@ fun LuckyBannerCard(
 @Composable
 fun GoldNumberPill(
     number: String,
-    size: Dp = 60.dp,
+    size: Dp = 54.dp,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -214,7 +220,7 @@ fun GoldNumberPill(
             text = number,
             fontFamily = JetBrainsMonoFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 22.sp,
+            fontSize = 20.sp,
             maxLines = 1,
             softWrap = false,
             textAlign = TextAlign.Center,
@@ -250,7 +256,7 @@ fun TempNumberBadge(
     ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
+                .size(44.dp)
                 .clip(CircleShape)
                 .background(orbBrush)
                 .border(1.5.dp, accent.copy(alpha = 0.9f), CircleShape),
@@ -260,7 +266,7 @@ fun TempNumberBadge(
                 text = number,
                 fontFamily = JetBrainsMonoFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = 17.sp,
+                fontSize = 16.sp,
                 color = Color(0xFF0A120E),
                 maxLines = 1,
                 softWrap = false
@@ -270,10 +276,12 @@ fun TempNumberBadge(
         Text(
             text = subLabel,
             style = MaterialTheme.typography.labelMedium,
+            fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
-            softWrap = false
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
         )
     }
 }
@@ -392,7 +400,7 @@ fun DrawNumberCircle(
     ) {
         Box(
             modifier = Modifier
-                .size(56.dp)
+                .size(52.dp)
                 .clip(CircleShape)
                 .then(
                     if (isHead) {
@@ -496,6 +504,9 @@ fun VerificationBadge(estado: EstadoVerificacion) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelMedium,
+            fontSize = 11.sp,
+            maxLines = 1,
+            softWrap = false,
             color = color,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
         )

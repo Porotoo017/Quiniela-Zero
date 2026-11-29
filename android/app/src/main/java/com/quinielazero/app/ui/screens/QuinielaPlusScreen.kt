@@ -179,13 +179,12 @@ fun QuinielaPlus(
                         selected = selected,
                         onClick = { viewModel.selectPlusSubTab(tab) },
                         selectedContentColor = GoldBright,
-                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 6.dp)
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(3.dp),
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 8.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -198,13 +197,15 @@ fun QuinielaPlus(
                                         PlusSubTab.ANALISIS_PREDICTIVO -> Icons.Outlined.Analytics
                                     },
                                     contentDescription = tab.label,
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(15.dp),
                                     tint = if (selected) GoldBright else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
                                     text = badge,
                                     style = NumericCellStyle,
                                     fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     color = if (selected) EmeraldNeon else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -212,7 +213,7 @@ fun QuinielaPlus(
                                 text = tab.compactLabel,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontSize = 11.sp,
-                                lineHeight = 13.sp,
+                                lineHeight = 14.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 textAlign = TextAlign.Center,
                                 maxLines = 2,
@@ -390,18 +391,19 @@ private fun ControlDeJugadasSection(
                     )
                 }
                 Spacer(Modifier.height(10.dp))
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
                         onClick = { showOfficialDrawDialog = true },
                         colors = ButtonDefaults.buttonColors(containerColor = GoldBright, contentColor = Color(0xFF141100)),
-                        modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                        modifier = Modifier.heightIn(min = 46.dp)
                     ) {
                         Icon(Icons.Outlined.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Cargar resultado oficial")
+                        Text("Cargar resultado oficial", maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = { showRulesDialog = true },
@@ -409,7 +411,82 @@ private fun ControlDeJugadasSection(
                     ) {
                         Icon(Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Reglas")
+                        Text("Reglas", maxLines = 1)
+                    }
+                }
+            }
+        }
+
+        // Resumen rápido de Calientes, Fríos y Sugerencia de hoy
+        plus.analisis?.takeIf { it.tieneDatos }?.let { ana ->
+            item {
+                GlassCard(highlightBorder = true) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Calientes, Fríos y Sugeridos Plus", style = MaterialTheme.typography.titleMedium, color = GoldBright)
+                            Text(
+                                "Base: ${ana.totalSorteosAnalizados} sorteos · Tocá un número para sumarlo",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = onOpenAnalisis) {
+                            Text("Ver detalle", maxLines = 1)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text("Calientes (mayor salida reciente)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = HotCoral)
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ana.calientes.take(5).forEach { s ->
+                            TempNumberBadge(
+                                number = s.numero,
+                                subLabel = "${s.frecuenciaAbsoluta}x",
+                                isHot = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { viewModel.togglePlusNumber(s.numero) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text("Fríos (mayor atraso)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = EmeraldNeon)
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ana.mayorAtraso.take(5).forEach { s ->
+                            TempNumberBadge(
+                                number = s.numero,
+                                subLabel = "${s.atrasoSorteos}s",
+                                isHot = false,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { viewModel.togglePlusNumber(s.numero) }
+                            )
+                        }
+                    }
+                    val topCombo = ana.combinacionesSugeridas.firstOrNull()
+                    if (topCombo != null) {
+                        Spacer(Modifier.height(10.dp))
+                        Button(
+                            onClick = {
+                                viewModel.cargarCombinacionEnControl(topCombo.numeros)
+                                manualNumsTxt = ""
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = GoldBright, contentColor = Color(0xFF141100)),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                        ) {
+                            Text("Cargar combinación sugerida: ${topCombo.numeros.joinToString(" ")}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
@@ -426,7 +503,8 @@ private fun ControlDeJugadasSection(
                     Text(
                         if (editing != null) "Editando jugada" else "Cargar jugada Plus",
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
                     if (editing != null) {
                         TextButton(onClick = {
@@ -574,9 +652,10 @@ private fun ControlDeJugadasSection(
                 }
 
                 Spacer(Modifier.height(12.dp))
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
                         onClick = {
@@ -599,15 +678,15 @@ private fun ControlDeJugadasSection(
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldNeon, contentColor = Color(0xFF002112)),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text(if (editing != null) "Actualizar jugada" else "Guardar y controlar jugada")
+                        Text(if (editing != null) "Actualizar jugada" else "Guardar y controlar", maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = onOpenAnalisis,
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text("Ver Análisis")
+                        Text("Ver Análisis", maxLines = 1)
                     }
                 }
             }
@@ -621,9 +700,14 @@ private fun ControlDeJugadasSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Jugadas registradas (${filteredJugadas.size})", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "Jugadas registradas (${filteredJugadas.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
                     TextButton(onClick = onOpenHistorial) {
-                        Text("Ver sorteos (${plus.historial.size})")
+                        Text("Ver sorteos (${plus.historial.size})", maxLines = 1)
                     }
                 }
                 Spacer(Modifier.height(6.dp))
@@ -1410,6 +1494,54 @@ private fun AnalisisPredictivoPlusSection(
             }
         }
 
+        // Calientes y Fríos destacados en Quiniela Plus (tocables para armar boleta)
+        item {
+            GlassCard(highlightBorder = true) {
+                Text("Números Calientes y Fríos (Quiniela Plus)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = GoldBright)
+                Text(
+                    "Tocá cualquier número para sumarlo o quitarlo de tu boleta en Control de Jugadas.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                Text("Top 5 Calientes (mayor salida)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = HotCoral)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    analisis.calientes.take(5).forEach { s ->
+                        TempNumberBadge(
+                            number = s.numero,
+                            subLabel = "${s.frecuenciaAbsoluta}x",
+                            isHot = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { viewModel.togglePlusNumber(s.numero) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Top 5 Fríos / Mayor atraso", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = EmeraldNeon)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    analisis.mayorAtraso.take(5).forEach { s ->
+                        TempNumberBadge(
+                            number = s.numero,
+                            subLabel = "${s.atrasoSorteos}s",
+                            isHot = false,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { viewModel.togglePlusNumber(s.numero) }
+                        )
+                    }
+                }
+            }
+        }
+
         // D) Combinaciones sugeridas coherentes
         item {
             GlassCard(highlightBorder = true) {
@@ -1559,6 +1691,7 @@ private fun WeightSliderRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CandidateExplanationRow(
     rank: Int,
@@ -1587,10 +1720,19 @@ private fun CandidateExplanationRow(
         Text("#$rank", style = NumericCellStyle, color = GoldBright)
         TempNumberBadge(number = stat.numero, subLabel = "${stat.puntaje0a100} pts", isHot = stat.puntaje0a100 >= 75)
         Column(modifier = Modifier.weight(1f)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 Text("Score ${stat.puntaje0a100}/100", style = MaterialTheme.typography.labelMedium, color = EmeraldNeon, fontWeight = FontWeight.Bold)
-                Text("F:${(stat.scoreFrecuencia * 100).roundToInt()} A:${(stat.scoreAtraso * 100).roundToInt()} P:${(stat.scorePatrones * 100).roundToInt()} M:${(stat.scoreTemporal * 100).roundToInt()}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "F:${(stat.scoreFrecuencia * 100).roundToInt()} · A:${(stat.scoreAtraso * 100).roundToInt()} · P:${(stat.scorePatrones * 100).roundToInt()} · M:${(stat.scoreTemporal * 100).roundToInt()}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
+            Spacer(Modifier.height(2.dp))
             Text(stat.explicacion, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -1663,14 +1805,14 @@ private fun PatternsStatsCard(analisis: PlusResultadoAnalisis) {
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PlusStatMiniBox(
-                label = "Paridad",
-                value = "${String.format(Locale.US, "%.1f", p.pctPares)}% Par / ${String.format(Locale.US, "%.1f", p.pctImpares)}% Imp",
+                label = "Pares / Impares",
+                value = "${String.format(Locale.US, "%.1f", p.pctPares)}% / ${String.format(Locale.US, "%.1f", p.pctImpares)}%",
                 valueColor = GoldBright,
                 modifier = Modifier.weight(1f)
             )
             PlusStatMiniBox(
-                label = "Altos (50–99) / Bajos",
-                value = "${String.format(Locale.US, "%.1f", p.pctAltos)}% Alt / ${String.format(Locale.US, "%.1f", p.pctBajos)}% Baj",
+                label = "Altos / Bajos",
+                value = "${String.format(Locale.US, "%.1f", p.pctAltos)}% / ${String.format(Locale.US, "%.1f", p.pctBajos)}%",
                 valueColor = EmeraldNeon,
                 modifier = Modifier.weight(1f)
             )
@@ -1751,9 +1893,14 @@ private fun TemporalStatsCard(analisis: PlusResultadoAnalisis) {
             Text("Tendencia por día de la semana:", style = MaterialTheme.typography.labelMedium, color = EmeraldNeon)
             Spacer(Modifier.height(4.dp))
             analisis.tendenciasDiaSemana.forEach { dow ->
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${dow.diaNombre} (${dow.cantidadSorteos} sort.)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(dow.numerosTop.joinToString(" · "), style = NumericCellStyle, color = MaterialTheme.colorScheme.onSurface)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${dow.diaNombre} (${dow.cantidadSorteos} sort.)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    Text(dow.numerosTop.joinToString(" · "), style = NumericCellStyle, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
                 }
             }
         }
@@ -1763,9 +1910,14 @@ private fun TemporalStatsCard(analisis: PlusResultadoAnalisis) {
             Text("Estacionalidad mensual:", style = MaterialTheme.typography.labelMedium, color = GoldBright)
             Spacer(Modifier.height(4.dp))
             analisis.estacionalidadMensual.forEach { mes ->
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${mes.etiquetaMes} (${mes.cantidadSorteos})", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(mes.numerosTop.joinToString(" · "), style = NumericCellStyle, color = MaterialTheme.colorScheme.onSurface)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${mes.etiquetaMes} (${mes.cantidadSorteos})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    Text(mes.numerosTop.joinToString(" · "), style = NumericCellStyle, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
                 }
             }
         }

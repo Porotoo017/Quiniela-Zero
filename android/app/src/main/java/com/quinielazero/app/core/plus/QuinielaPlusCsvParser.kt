@@ -91,7 +91,7 @@ object QuinielaPlusCsvParser {
         val hasHeader = firstCells.any { cell ->
             val low = cell.lowercase().trim()
             low in DATE_HEADERS || low in LOTERIA_HEADERS || low in TURNO_HEADERS || low in PACKED_NUM_HEADERS ||
-                Regex("^n\\d{1,2}$").matches(low)
+                N_COL_SIMPLE_REGEX.matches(low)
         }
 
         val headers = if (hasHeader) firstCells.map { it.lowercase().trim() } else emptyList()
@@ -100,7 +100,7 @@ object QuinielaPlusCsvParser {
         val dateIdx = headers.indexOfFirst { it in DATE_HEADERS }.takeIf { it >= 0 } ?: 0
         val lotIdx = headers.indexOfFirst { it in LOTERIA_HEADERS }.takeIf { it >= 0 }
         val turnoIdx = headers.indexOfFirst { it in TURNO_HEADERS }.takeIf { it >= 0 }
-        val nCols = headers.mapIndexedNotNull { i, h -> if (Regex("^n\\d{1,2}$").matches(h)) i else null }
+        val nCols = headers.mapIndexedNotNull { i, h -> if (N_COL_SIMPLE_REGEX.matches(h)) i else null }
         val packedIdx = headers.indexOfFirst { it in PACKED_NUM_HEADERS }.takeIf { it >= 0 }
 
         val isMultiTurnAsset = assetName.contains("provincia", ignoreCase = true) || (lotIdx != null && turnoIdx != null)
@@ -166,7 +166,7 @@ object QuinielaPlusCsvParser {
         val hasHeader = firstCells.any { cell ->
             val low = cell.lowercase().trim()
             low in DATE_HEADERS || low in LOTERIA_HEADERS || low in TURNO_HEADERS || low in PACKED_NUM_HEADERS ||
-                Regex("^n\\d{1,2}$").matches(low) || cell.any { it.isLetter() } && normalizeDateIso(cell) == null
+                N_COL_SIMPLE_REGEX.matches(low) || cell.any { it.isLetter() } && normalizeDateIso(cell) == null
         }
 
         val headers = if (hasHeader) firstCells else List(firstCells.size) { "Columna ${it + 1}" }
@@ -176,7 +176,7 @@ object QuinielaPlusCsvParser {
 
         val dateCol = headerNorms.indexOfFirst { it in DATE_HEADERS }.takeIf { it >= 0 }
         val nCols = headerNorms.mapIndexedNotNull { idx, h ->
-            if (Regex("^(n|num|nro|bolilla|pos|puesto)?\\d{1,2}$").matches(h) && idx != dateCol) idx else null
+            if (N_COL_FLEX_REGEX.matches(h) && idx != dateCol) idx else null
         }
         val packedCol = headerNorms.indexOfFirst { it in PACKED_NUM_HEADERS }.takeIf { it >= 0 }
 

@@ -8,6 +8,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.withTransaction
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.quinielazero.app.core.model.Jurisdiccion
@@ -237,11 +238,13 @@ class QuinielaPlusPrefsStore(context: Context) {
  */
 class QuinielaPlusBootstrap(
     private val context: Context,
-    private val dao: PlusSorteoDao,
+    private val db: QuinielaDatabase,
     private val prefsStore: QuinielaPlusPrefsStore
 ) {
+    private val dao: PlusSorteoDao = db.plusSorteoDao()
+
     suspend fun ensureInitialized(): Int = withContext(Dispatchers.IO) {
-        if (prefsStore.isBootstrapDone()) return@withContext 0
+        if (prefsStore.isBootstrapDone() && dao.countAll() > 0) return@withContext 0
         val imported = importFromAssetsInternal()
         prefsStore.setBootstrapDone(true)
         imported
@@ -276,7 +279,9 @@ class QuinielaPlusBootstrap(
 
         if (mergedByDate.isEmpty()) return 0
         val entities = mergedByDate.values.map { PlusSorteoEntity.fromDomain(it) }
-        entities.chunked(400).forEach { chunk -> dao.upsertAll(chunk) }
+        db.withTransaction {
+            entities.chunked(400).forEach { chunk -> dao.upsertAll(chunk) }
+        }
         return entities.size
     }
 
@@ -303,7 +308,9 @@ class QuinielaPlusBootstrap(
                 )
             }
         if (nuevas.isNotEmpty()) {
-            dao.upsertAll(nuevas)
+            db.withTransaction {
+                dao.upsertAll(nuevas)
+            }
         }
     }
 }

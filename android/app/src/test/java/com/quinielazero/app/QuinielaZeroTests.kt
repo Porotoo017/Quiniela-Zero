@@ -341,6 +341,70 @@ class QuinielaZeroTests {
         // Determinismo absoluto: dos ejecuciones producen exactamente el mismo ranking y combinaciones
         assertEquals(r1.combinacionesSugeridas, r2.combinacionesSugeridas)
         assertEquals(r1.rankingCandidatos.take(10).map { it.numero }, r2.rankingCandidatos.take(10).map { it.numero })
+        assertTrue(r1.calientes.isNotEmpty())
+        assertTrue(r1.frios.isNotEmpty())
+    }
+
+    @Test
+    fun statistical_engine_window_fallback_and_fast_large_dataset() = runBlocking {
+        val cal = SorteoCalendarProvider()
+        val dates = generateSequence(LocalDate.of(2025, 1, 2)) { it.plusDays(1) }
+            .filter { it.dayOfWeek.value != 7 }
+            .take(400)
+            .toList()
+        val draws = ArrayList<SorteoDomain>(2000)
+        var idSeq = 1L
+        for ((dIdx, dt) in dates.withIndex()) {
+            for (t in TurnoSorteo.entries) {
+                draws.add(
+                    SorteoDomain(
+                        id = idSeq++,
+                        loteria = Jurisdiccion.PROVINCIA,
+                        fechaIso = dt.toString(),
+                        turno = t,
+                        numeros = sample20(1000 + dIdx * 7 + t.orden),
+                        estado = EstadoVerificacion.HISTORIAL
+                    )
+                )
+            }
+        }
+        // Incluso con referenceDate 120 días posterior al último sorteo, TODAS las ventanas devuelven calientes, fríos y sugeridos
+        val futureRef = dates.last().plusDays(120)
+        val t0 = System.currentTimeMillis()
+        for (win in VentanaAnalisis.entries) {
+            val res = StatisticalEngine(cal).analyze(
+                allDraws = draws,
+                jurisdiccion = Jurisdiccion.PROVINCIA,
+                ventana = win,
+                topCount = 5,
+                referenceDate = futureRef
+            )
+            assertTrue("Faltan candidatos en $win", res.candidatos.size == 5)
+            assertTrue("Faltan calientes en $win", res.numerosCalientes.size == 5)
+            assertTrue("Faltan fríos en $win", res.numerosFrios.size == 5)
+        }
+        val elapsedMs = System.currentTimeMillis() - t0
+        assertTrue("Motor estadístico demasiado lento (${elapsedMs}ms)", elapsedMs < 4000L)
+
+        // Verificar también rendimiento de QuinielaPlusAnalyticsEngine sobre 450 sorteos
+        val plusDraws = generateSequence(LocalDate.of(2025, 1, 2)) { it.plusDays(1) }
+            .filter { it.dayOfWeek.value != 7 }
+            .take(450)
+            .mapIndexed { idx, dt ->
+                PlusSorteo(
+                    fechaIso = dt.toString(),
+                    numerosPlus = (0 until 20).map { k -> ((idx * 5 + k * 3) % 100).toString().padStart(2, '0') },
+                    origen = "Bench"
+                )
+            }.toList()
+        val tp0 = System.currentTimeMillis()
+        val plusRes = QuinielaPlusAnalyticsEngine.analyze(plusDraws, VentanaPlus.TOTAL)
+        val tpElapsed = System.currentTimeMillis() - tp0
+        assertTrue(plusRes.tieneDatos)
+        assertTrue(plusRes.calientes.isNotEmpty())
+        assertTrue(plusRes.frios.isNotEmpty())
+        assertTrue(plusRes.combinacionesSugeridas.isNotEmpty())
+        assertTrue("Motor Plus demasiado lento (${tpElapsed}ms)", tpElapsed < 3000L)
     }
 }
 
