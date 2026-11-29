@@ -1,6 +1,7 @@
 package com.quinielazero.app
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -10,6 +11,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -27,7 +29,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 33) {
-            requestNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                runCatching { requestNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            }
         }
         setContent {
             val state by viewModel.uiState.collectAsState()
@@ -48,7 +56,7 @@ class MainActivity : ComponentActivity() {
                     viewModel = viewModel,
                     onRequestNotificationPermission = {
                         if (Build.VERSION.SDK_INT >= 33) {
-                            requestNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            runCatching { requestNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
                         }
                     }
                 )

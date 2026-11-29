@@ -161,7 +161,7 @@ abstract class QuinielaDatabase : RoomDatabase() {
                     context.applicationContext,
                     QuinielaDatabase::class.java,
                     "quiniela_zero_pro.db"
-                ).addMigrations(MIGRATION_1_2).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2).fallbackToDestructiveMigration().fallbackToDestructiveMigrationOnDowngrade().build().also { INSTANCE = it }
             }
     }
 }

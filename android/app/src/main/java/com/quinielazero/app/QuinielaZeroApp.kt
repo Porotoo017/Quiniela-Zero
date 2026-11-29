@@ -6,6 +6,6 @@ import com.quinielazero.app.notifications.NotificationChannels
 class QuinielaZeroApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        NotificationChannels.createAll(this)
+        runCatching { NotificationChannels.createAll(this) }
     }
 }

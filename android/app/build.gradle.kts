@@ -13,8 +13,8 @@ android {
         applicationId = "com.quinielazero.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "3.0.0-LuckyPro"
+        versionCode = 6
+        versionName = "3.1.0-PlusPro"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -22,9 +22,24 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = file("distribution.p12")
+            storeType = "PKCS12"
+            storePassword = "quinielazero"
+            keyAlias = "quinielazero"
+            keyPassword = "quinielazero"
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

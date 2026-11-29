@@ -44,6 +44,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -91,20 +92,20 @@ data class MainUiState(
 
 class QuinielaViewModel(application: Application) : AndroidViewModel(application) {
     private val db = QuinielaDatabase.getInstance(application)
-    private val ticketStore = EncryptedTicketStore(application)
+    private val ticketStore by lazy { EncryptedTicketStore(application) }
     private val exportManager = ExportManager(application)
     private val calendarProvider = SorteoCalendarProvider()
     private val statisticalEngine = StatisticalEngine(calendarProvider)
     private val dataSourcesManager = DataSourcesManager(db.sorteoDao(), db.fuenteSaludDao(), calendarProvider)
 
     // Almacenamiento exclusivo del módulo Quiniela Plus
-    private val plusPrefsStore = QuinielaPlusPrefsStore(application)
-    private val plusBootstrap = QuinielaPlusBootstrap(application, db.plusSorteoDao(), plusPrefsStore)
+    private val plusPrefsStore by lazy { QuinielaPlusPrefsStore(application) }
+    private val plusBootstrap by lazy { QuinielaPlusBootstrap(application, db.plusSorteoDao(), plusPrefsStore) }
 
     private val selectedJurisdiccion = MutableStateFlow(Jurisdiccion.PROVINCIA)
     private val selectedVentana = MutableStateFlow(VentanaAnalisis.DIAS_90)
-    private val configState = MutableStateFlow(ticketStore.loadConfig())
-    private val ticketsState = MutableStateFlow(ticketStore.loadTickets())
+    private val configState = MutableStateFlow(ConfiguracionApp())
+    private val ticketsState = MutableStateFlow<List<BoletaJugada>>(emptyList())
     private val plusNumbersState = MutableStateFlow(listOf("07", "14", "22", "33", "48", "59", "71", "88"))
     private val plusBoletasCount = MutableStateFlow(1)
     private val isBootstrapping = MutableStateFlow(true)
@@ -118,12 +119,12 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
 
     // Flujos exclusivos del módulo Quiniela Plus
     private val plusReadyState = MutableStateFlow(false)
-    private val plusActiveSubTabState = MutableStateFlow(plusPrefsStore.loadActiveSubTab())
+    private val plusActiveSubTabState = MutableStateFlow(PlusSubTab.CONTROL_JUGADAS)
     private var plusInitStarted = false
-    private val plusJugadasRawState = MutableStateFlow(plusPrefsStore.loadJugadas())
-    private val plusReglasState = MutableStateFlow(plusPrefsStore.loadReglas())
+    private val plusJugadasRawState = MutableStateFlow<List<PlusJugada>>(emptyList())
+    private val plusReglasState = MutableStateFlow(PlusReglasPremios())
     private val plusVentanaState = MutableStateFlow(VentanaPlus.TOTAL)
-    private val plusPesosState = MutableStateFlow(plusPrefsStore.loadPesos())
+    private val plusPesosState = MutableStateFlow(PlusPesosMotor())
     private val plusTopCombosState = MutableStateFlow(4)
     private val plusAnalisisState = MutableStateFlow<PlusResultadoAnalisis?>(null)
     private val plusPendingMappingState = MutableStateFlow<PlusCsvMappingSuggestion?>(null)
@@ -131,13 +132,13 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
 
     private val drawsFlow = db.sorteoDao().observeAll().map { list ->
         list.mapNotNull { it.toDomain() }
-    }
+    }.catch { emit(emptyList()) }
     private val healthFlow = db.fuenteSaludDao().observeAll().map { list ->
         list.map { it.toDomain() }
-    }
+    }.catch { emit(emptyList()) }
     private val plusHistoryFlow = db.plusSorteoDao().observeAll().map { list ->
         list.map { it.toDomain() }
-    }
+    }.catch { emit(emptyList()) }
 
     private val plusNavPairFlow = combine(plusReadyState, plusActiveSubTabState) { ready, tab -> ready to tab }
 
@@ -262,9 +263,35 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
 
     init {
         viewModelScope.launch {
-            HistorialBootstrap(getApplication(), db).ensureSeededFromAssets()
+            val (loadedCfg, loadedTickets, loadedTab, loadedJugadas, loadedReglas, loadedPesos) = withContext(Dispatchers.IO) {
+                val cfg = runCatching { ticketStore.loadConfig() }.getOrElse { ConfiguracionApp() }
+                val tks = runCatching { ticketStore.loadTickets() }.getOrElse { emptyList() }
+                val tab = runCatching { plusPrefsStore.loadActiveSubTab() }.getOrElse { PlusSubTab.CONTROL_JUGADAS }
+                val jugs = runCatching { plusPrefsStore.loadJugadas() }.getOrElse { emptyList() }
+                val regs = runCatching { plusPrefsStore.loadReglas() }.getOrElse { PlusReglasPremios() }
+                val pes = runCatching { plusPrefsStore.loadPesos() }.getOrElse { PlusPesosMotor() }
+                listOf(cfg, tks, tab, jugs, regs, pes)
+            }.let { list ->
+                @Suppress("UNCHECKED_CAST")
+                InitPayload(
+                    cfg = list[0] as ConfiguracionApp,
+                    tickets = list[1] as List<BoletaJugada>,
+                    tab = list[2] as PlusSubTab,
+                    jugadas = list[3] as List<PlusJugada>,
+                    reglas = list[4] as PlusReglasPremios,
+                    pesos = list[5] as PlusPesosMotor
+                )
+            }
+            configState.value = loadedCfg
+            ticketsState.value = loadedTickets
+            plusActiveSubTabState.value = loadedTab
+            plusJugadasRawState.value = loadedJugadas
+            plusReglasState.value = loadedReglas
+            plusPesosState.value = loadedPesos
+
+            runCatching { HistorialBootstrap(getApplication(), db).ensureSeededFromAssets() }
             isBootstrapping.value = false
-            com.quinielazero.app.notifications.NotificationScheduler.scheduleAll(getApplication(), configState.value)
+            runCatching { com.quinielazero.app.notifications.NotificationScheduler.scheduleAll(getApplication(), configState.value) }
 
             combine(drawsFlow, selectedJurisdiccion, selectedVentana, configState) { draws, jur, win, cfg ->
                 Quad(draws, jur, win, cfg)
@@ -733,3 +760,13 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
 }
 
 private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+
+
+private data class InitPayload(
+    val cfg: ConfiguracionApp,
+    val tickets: List<BoletaJugada>,
+    val tab: PlusSubTab,
+    val jugadas: List<PlusJugada>,
+    val reglas: PlusReglasPremios,
+    val pesos: PlusPesosMotor
+)
