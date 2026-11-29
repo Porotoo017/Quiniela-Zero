@@ -154,7 +154,9 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
         plusEditingJugadaState
     ) { values ->
         @Suppress("UNCHECKED_CAST")
-        val (ready, activeTab) = values[0] as Pair<Boolean, PlusSubTab>
+        val navPair = values[0] as Pair<Boolean, PlusSubTab>
+        val ready = navPair.first
+        val activeTab = navPair.second
         @Suppress("UNCHECKED_CAST")
         val historial = values[1] as List<PlusSorteo>
         @Suppress("UNCHECKED_CAST")
