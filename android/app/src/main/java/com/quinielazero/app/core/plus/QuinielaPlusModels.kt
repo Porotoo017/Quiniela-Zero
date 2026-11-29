@@ -3,6 +3,12 @@ package com.quinielazero.app.core.plus
 /**
  * Modalidades de juego soportadas dentro del submódulo Control de Jugadas de Quiniela Plus.
  */
+enum class PlusSubTab(val label: String, val compactLabel: String) {
+    CONTROL_JUGADAS("Control de Jugadas", "Control\nJugadas"),
+    HISTORIAL_SORTEOS("Historial de Sorteos", "Historial\nSorteos"),
+    ANALISIS_PREDICTIVO("Análisis Predictivo Plus", "Análisis\nPlus")
+}
+
 enum class ModalidadPlus(val label: String, val descripcion: String) {
     QUINIELA_PLUS("Quiniela Plus (Últ. 2)", "Compara tus números contra las últimas 2 cifras de las 20 extracciones."),
     SUPER_PLUS("Súper Plus (Prim. 2)", "Compara contra las primeras 2 cifras de las 20 extracciones (si hay 4 dígitos)."),

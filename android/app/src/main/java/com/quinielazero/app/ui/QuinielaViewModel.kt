@@ -28,6 +28,7 @@ import com.quinielazero.app.core.plus.PlusReglasPremios
 import com.quinielazero.app.core.plus.PlusResultadoAnalisis
 import com.quinielazero.app.core.plus.PlusResumenJugadas
 import com.quinielazero.app.core.plus.PlusSorteo
+import com.quinielazero.app.core.plus.PlusSubTab
 import com.quinielazero.app.core.plus.QuinielaPlusAnalyticsEngine
 import com.quinielazero.app.core.plus.QuinielaPlusCsvParser
 import com.quinielazero.app.core.plus.QuinielaPlusEngine
@@ -53,6 +54,7 @@ import java.util.UUID
 
 data class QuinielaPlusUiState(
     val isReady: Boolean = false,
+    val activeSubTab: PlusSubTab = PlusSubTab.CONTROL_JUGADAS,
     val historial: List<PlusSorteo> = emptyList(),
     val jugadasEvaluadas: List<PlusJugada> = emptyList(),
     val resumenJugadas: PlusResumenJugadas = PlusResumenJugadas(0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0),
@@ -116,6 +118,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
 
     // Flujos exclusivos del módulo Quiniela Plus
     private val plusReadyState = MutableStateFlow(false)
+    private val plusActiveSubTabState = MutableStateFlow(plusPrefsStore.loadActiveSubTab())
     private var plusInitStarted = false
     private val plusJugadasRawState = MutableStateFlow(plusPrefsStore.loadJugadas())
     private val plusReglasState = MutableStateFlow(plusPrefsStore.loadReglas())
@@ -136,8 +139,10 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
         list.map { it.toDomain() }
     }
 
+    private val plusNavPairFlow = combine(plusReadyState, plusActiveSubTabState) { ready, tab -> ready to tab }
+
     private val plusModuleFlow: StateFlow<QuinielaPlusUiState> = combine(
-        plusReadyState,
+        plusNavPairFlow,
         plusHistoryFlow,
         plusJugadasRawState,
         plusReglasState,
@@ -148,7 +153,8 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
         plusPendingMappingState,
         plusEditingJugadaState
     ) { values ->
-        val ready = values[0] as Boolean
+        @Suppress("UNCHECKED_CAST")
+        val (ready, activeTab) = values[0] as Pair<Boolean, PlusSubTab>
         @Suppress("UNCHECKED_CAST")
         val historial = values[1] as List<PlusSorteo>
         @Suppress("UNCHECKED_CAST")
@@ -167,6 +173,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
 
         QuinielaPlusUiState(
             isReady = ready,
+            activeSubTab = activeTab,
             historial = historial,
             jugadasEvaluadas = evaluadas,
             resumenJugadas = resumen,
@@ -467,6 +474,11 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     // -------------------------------------------------------------------------
     // ACCIONES DEL MÓDULO QUINIELA PLUS (Control, Historial, Análisis)
     // -------------------------------------------------------------------------
+    fun selectPlusSubTab(tab: PlusSubTab) {
+        plusActiveSubTabState.value = tab
+        plusPrefsStore.saveActiveSubTab(tab)
+    }
+
     fun onQuinielaPlusOpened() {
         if (plusInitStarted) return
         plusInitStarted = true

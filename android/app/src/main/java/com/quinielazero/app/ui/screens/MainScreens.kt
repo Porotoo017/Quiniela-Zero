@@ -822,7 +822,7 @@ fun QuinielaPlusScreen(
     state: MainUiState,
     viewModel: QuinielaViewModel
 ) {
-    QuinielaPlusModuleScreen(state = state, viewModel = viewModel)
+    QuinielaPlus(state = state, viewModel = viewModel)
 }
 
 @Composable

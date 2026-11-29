@@ -55,6 +55,10 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -71,6 +75,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,6 +89,7 @@ import com.quinielazero.app.core.plus.PlusPesosMotor
 import com.quinielazero.app.core.plus.PlusReglasPremios
 import com.quinielazero.app.core.plus.PlusResultadoAnalisis
 import com.quinielazero.app.core.plus.PlusSorteo
+import com.quinielazero.app.core.plus.PlusSubTab
 import com.quinielazero.app.core.plus.VentanaPlus
 import com.quinielazero.app.ui.MainUiState
 import com.quinielazero.app.ui.QuinielaViewModel
@@ -105,12 +111,6 @@ import com.quinielazero.app.ui.theme.VerifiedGreen
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class PlusSubTab(val label: String) {
-    CONTROL_JUGADAS("Control de Jugadas"),
-    HISTORIAL_SORTEOS("Historial de Sorteos"),
-    ANALISIS_PREDICTIVO("Análisis Predictivo")
-}
-
 private enum class JugadaEstadoFiltro(val label: String) {
     TODAS("Todas"),
     GANO("Ganó"),
@@ -123,66 +123,126 @@ fun QuinielaPlusModuleScreen(
     state: MainUiState,
     viewModel: QuinielaViewModel
 ) {
+    QuinielaPlus(state = state, viewModel = viewModel)
+}
+
+/**
+ * Contenedor principal 'QuinielaPlus' con estructura de pestañas (Tabs) persistente
+ * para navegar entre Control de Jugadas, Historial de Sorteos y Análisis Predictivo Plus.
+ */
+@Composable
+fun QuinielaPlus(
+    state: MainUiState,
+    viewModel: QuinielaViewModel
+) {
     LaunchedEffect(Unit) {
         viewModel.onQuinielaPlusOpened()
     }
 
-    var activeSubTab by remember { mutableStateOf(PlusSubTab.CONTROL_JUGADAS) }
     val plusState = state.plusModule
+    val activeSubTab = plusState.activeSubTab
+    val selectedIndex = PlusSubTab.entries.indexOf(activeSubTab).coerceAtLeast(0)
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Barra interna de submódulos exclusiva de Quiniela Plus
-        Row(
+        // Barra persistente de pestañas (Tabs) dentro del contenedor QuinielaPlus
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
         ) {
-            PlusSubTab.entries.forEach { tab ->
-                val countHint = when (tab) {
-                    PlusSubTab.CONTROL_JUGADAS -> " (${plusState.jugadasEvaluadas.size})"
-                    PlusSubTab.HISTORIAL_SORTEOS -> " (${plusState.historial.size})"
-                    PlusSubTab.ANALISIS_PREDICTIVO -> ""
-                }
-                FilterChip(
-                    selected = activeSubTab == tab,
-                    onClick = { activeSubTab = tab },
-                    label = { Text("${tab.label}$countHint") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = when (tab) {
-                                PlusSubTab.CONTROL_JUGADAS -> Icons.Outlined.CheckCircle
-                                PlusSubTab.HISTORIAL_SORTEOS -> Icons.Outlined.History
-                                PlusSubTab.ANALISIS_PREDICTIVO -> Icons.Outlined.Analytics
-                            },
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+            TabRow(
+                selectedTabIndex = selectedIndex,
+                containerColor = Color.Transparent,
+                contentColor = GoldBright,
+                indicator = { tabPositions ->
+                    if (selectedIndex < tabPositions.size) {
+                        TabRowDefaults.SecondaryIndicator(
+                            modifier = Modifier.tabIndicatorOffset(tabPositions[selectedIndex]),
+                            height = 3.dp,
+                            color = GoldBright
                         )
-                    },
-                    colors = plusChipColors(),
-                    modifier = Modifier.heightIn(min = 42.dp)
-                )
+                    }
+                },
+                divider = {}
+            ) {
+                PlusSubTab.entries.forEach { tab ->
+                    val selected = activeSubTab == tab
+                    val badge = when (tab) {
+                        PlusSubTab.CONTROL_JUGADAS -> "${plusState.jugadasEvaluadas.size}"
+                        PlusSubTab.HISTORIAL_SORTEOS -> "${plusState.historial.size}"
+                        PlusSubTab.ANALISIS_PREDICTIVO -> if (plusState.analisis?.tieneDatos == true) "ON" else "--"
+                    }
+                    Tab(
+                        selected = selected,
+                        onClick = { viewModel.selectPlusSubTab(tab) },
+                        selectedContentColor = GoldBright,
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 6.dp)
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = when (tab) {
+                                        PlusSubTab.CONTROL_JUGADAS -> Icons.Outlined.CheckCircle
+                                        PlusSubTab.HISTORIAL_SORTEOS -> Icons.Outlined.History
+                                        PlusSubTab.ANALISIS_PREDICTIVO -> Icons.Outlined.Analytics
+                                    },
+                                    contentDescription = tab.label,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = if (selected) GoldBright else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = badge,
+                                    style = NumericCellStyle,
+                                    fontSize = 11.sp,
+                                    color = if (selected) EmeraldNeon else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = tab.compactLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontSize = 11.sp,
+                                lineHeight = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        when (activeSubTab) {
-            PlusSubTab.CONTROL_JUGADAS -> ControlDeJugadasSection(
-                state = state,
-                viewModel = viewModel,
-                onOpenHistorial = { activeSubTab = PlusSubTab.HISTORIAL_SORTEOS },
-                onOpenAnalisis = { activeSubTab = PlusSubTab.ANALISIS_PREDICTIVO }
-            )
-            PlusSubTab.HISTORIAL_SORTEOS -> HistorialDeSorteosSection(
-                state = state,
-                viewModel = viewModel
-            )
-            PlusSubTab.ANALISIS_PREDICTIVO -> AnalisisPredictivoPlusSection(
-                state = state,
-                viewModel = viewModel,
-                onGoToControl = { activeSubTab = PlusSubTab.CONTROL_JUGADAS },
-                onGoToHistorial = { activeSubTab = PlusSubTab.HISTORIAL_SORTEOS }
-            )
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when (activeSubTab) {
+                PlusSubTab.CONTROL_JUGADAS -> ControlDeJugadasSection(
+                    state = state,
+                    viewModel = viewModel,
+                    onOpenHistorial = { viewModel.selectPlusSubTab(PlusSubTab.HISTORIAL_SORTEOS) },
+                    onOpenAnalisis = { viewModel.selectPlusSubTab(PlusSubTab.ANALISIS_PREDICTIVO) }
+                )
+                PlusSubTab.HISTORIAL_SORTEOS -> HistorialDeSorteosSection(
+                    state = state,
+                    viewModel = viewModel
+                )
+                PlusSubTab.ANALISIS_PREDICTIVO -> AnalisisPredictivoPlusSection(
+                    state = state,
+                    viewModel = viewModel,
+                    onGoToControl = { viewModel.selectPlusSubTab(PlusSubTab.CONTROL_JUGADAS) },
+                    onGoToHistorial = { viewModel.selectPlusSubTab(PlusSubTab.HISTORIAL_SORTEOS) }
+                )
+            }
         }
     }
 

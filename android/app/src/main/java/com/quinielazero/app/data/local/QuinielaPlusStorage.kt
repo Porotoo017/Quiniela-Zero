@@ -19,6 +19,7 @@ import com.quinielazero.app.core.plus.PlusJugada
 import com.quinielazero.app.core.plus.PlusPesosMotor
 import com.quinielazero.app.core.plus.PlusReglasPremios
 import com.quinielazero.app.core.plus.PlusSorteo
+import com.quinielazero.app.core.plus.PlusSubTab
 import com.quinielazero.app.core.plus.QuinielaPlusCsvParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -103,6 +104,15 @@ class QuinielaPlusPrefsStore(context: Context) {
         )
     }.getOrElse {
         context.getSharedPreferences("quiniela_zero_plus_fallback_prefs", Context.MODE_PRIVATE)
+    }
+
+    fun loadActiveSubTab(): PlusSubTab {
+        val raw = prefs.getString("plus_active_subtab", PlusSubTab.CONTROL_JUGADAS.name)
+        return PlusSubTab.entries.firstOrNull { it.name == raw } ?: PlusSubTab.CONTROL_JUGADAS
+    }
+
+    fun saveActiveSubTab(tab: PlusSubTab) {
+        prefs.edit().putString("plus_active_subtab", tab.name).apply()
     }
 
     fun isBootstrapDone(): Boolean = prefs.getBoolean("plus_bootstrap_done", false)
