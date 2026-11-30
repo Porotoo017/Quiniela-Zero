@@ -23,6 +23,8 @@ object QuinielaPlusCsvParser {
     private val D_M_Y_SLASH = DateTimeFormatter.ofPattern("d/M/yyyy")
     private val D_M_Y_DASH = DateTimeFormatter.ofPattern("d-M-yyyy")
     private val Y_M_D_SLASH = DateTimeFormatter.ofPattern("yyyy/M/d")
+    private val N_COL_SIMPLE_REGEX = Regex("^n\\d{1,2}$")
+    private val N_COL_FLEX_REGEX = Regex("^(n|num|nro|bolilla|pos|puesto)?\\d{1,2}$")
 
     fun normalizeDateIso(raw: String): String? {
         val clean = raw.trim().replace("﻿", "").substringBefore("T").substringBefore(" ")
