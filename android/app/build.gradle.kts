@@ -10,11 +10,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.quinielazero.app"
+        applicationId = "com.quinielazero.promax"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "3.2.0-ProMax"
+        versionCode = 8
+        versionName = "3.2.1-ProMax"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
