@@ -60,7 +60,7 @@ jobs:
       - name: Publicar APK en GitHub Release (descarga directa 1 clic)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.3.0
+          tag_name: v3.3.1
           name: Quiniela-Zero (APK Android)
           body: |
             Compilación automática verificada de **Quiniela-Zero**.

@@ -17,6 +17,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -154,8 +155,8 @@ enum class AppTab(
     val description: String,
     val icon: ImageVector
 ) {
-    ESTIMACIONES("Inicio", "Inicio y Estadística", "Sugerencias, calientes y fríos", Icons.Outlined.AutoGraph),
-    PLUS("Q. Plus", "Quiniela Plus", "Jugadas, historial y predictivo", Icons.Outlined.StarOutline),
+    ESTIMACIONES("Inicio", "Quinielas y Plus", "Números para jugar y resultados al día", Icons.Outlined.AutoGraph),
+    PLUS("Q. Plus", "Quiniela Plus", "Resultados automáticos, jugadas y sugeridos", Icons.Outlined.StarOutline),
     HISTORIAL("Historial", "Historial Oficial", "Extractos de Provincia y Ciudad", Icons.Outlined.History),
     SIGNIFICADOS("Sueños", "Números y Sueños", "Tabla tradicional del 00 al 99", Icons.Outlined.MenuBook),
     JUGADAS("Jugadas", "Mis Boletas", "Control cifrado y presupuesto", Icons.Outlined.ConfirmationNumber),
@@ -565,9 +566,124 @@ fun EstimacionesScreen(
                 } else {
                     "Cargando base histórica de Provincia y Ciudad..."
                 },
-                badgeText = "OFICIAL",
+                badgeText = "AUTOMÁTICO",
                 height = 116.dp
             )
+        }
+
+        // Vista unificada automática: Provincia + Ciudad + Quiniela Plus (resultados y números para jugar)
+        item {
+            val provStat = if (state.selectedJurisdiccion == Jurisdiccion.PROVINCIA) state.estadistica else state.estadisticaOpuesta
+            val ciuStat = if (state.selectedJurisdiccion == Jurisdiccion.CIUDAD) state.estadistica else state.estadisticaOpuesta
+            val lastProv = remember(state.allDraws) { state.allDraws.firstOrNull { it.loteria == Jurisdiccion.PROVINCIA } }
+            val lastCiu = remember(state.allDraws) { state.allDraws.firstOrNull { it.loteria == Jurisdiccion.CIUDAD } }
+            val lastPlus = state.plusModule.historial.firstOrNull()
+            val plusSugeridos = state.plusModule.analisis?.combinacionesSugeridas?.firstOrNull()?.numeros.orEmpty()
+
+            GlassCard(highlightBorder = true) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Todo al día · Números para jugar hoy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = GoldBright)
+                        Text(
+                            "Resultados oficiales y sugeridos de las 2 quinielas y Quiniela Plus sincronizados en automático.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+
+                // 1. Provincia
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .padding(10.dp)
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Quiniela Provincia", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = GoldBright)
+                        Text(
+                            if (lastProv != null) "${lastProv.fechaIso} · ${lastProv.turno.label} · Cab. ${lastProv.cabeza}" else "Sincronizando...",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Para jugar: ${provStat?.candidatos?.joinToString(" · ") { it.numero }?.ifEmpty { "Calculando..." } ?: "Calculando..."}",
+                        style = NumericDisplayStyle,
+                        fontSize = 18.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                // 2. Ciudad
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .padding(10.dp)
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Quiniela Ciudad", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = EmeraldNeon)
+                        Text(
+                            if (lastCiu != null) "${lastCiu.fechaIso} · ${lastCiu.turno.label} · Cab. ${lastCiu.cabeza}" else "Sincronizando...",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Para jugar: ${ciuStat?.candidatos?.joinToString(" · ") { it.numero }?.ifEmpty { "Calculando..." } ?: "Calculando..."}",
+                        style = NumericDisplayStyle,
+                        fontSize = 18.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                // 3. Quiniela Plus
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(GoldBright.copy(alpha = 0.12f))
+                        .border(1.dp, GoldBright.copy(alpha = 0.40f), RoundedCornerShape(10.dp))
+                        .padding(10.dp)
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Quiniela Plus (8 números)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = GoldBright)
+                        Text(
+                            if (lastPlus != null) "${lastPlus.fechaIso} · Cab. ${lastPlus.numerosPlus.firstOrNull() ?: "--"}" else "Sincronizando...",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (plusSugeridos.isNotEmpty()) "Para jugar: ${plusSugeridos.joinToString(" · ")}" else "Calculando combinación de 8 números...",
+                        style = NumericDisplayStyle,
+                        fontSize = 17.sp,
+                        color = GoldBright
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(
+                        onClick = { onNavigateToTab(AppTab.PLUS) },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                    ) {
+                        Text("Abrir Quiniela Plus →", color = EmeraldNeon, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
         }
 
         if (state.isSyncing || state.isBootstrapping) {
@@ -801,18 +917,18 @@ fun EstimacionesScreen(
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = if (cand.significado.isNotEmpty()) "${cand.significado} (${cand.puntajeCuantitativo} pts)" else "Número ${cand.numero} (${cand.puntajeCuantitativo} pts)",
+                                        text = if (cand.significado.isNotEmpty()) "${cand.numero} · ${cand.significado}" else "Número ${cand.numero}",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Confianza ${cand.confianza} · Atraso: ${cand.atrasoSorteos} sorteos · Markov ${String.format(Locale.US, "%.2f", cand.markovLift)}x",
+                                        text = "Salió ${cand.apariciones} veces · Hace ${cand.atrasoSorteos} sorteos que no sale",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = cand.resumen,
+                                        text = "Chance ${cand.confianza.lowercase()} · Puntaje ${cand.puntajeCuantitativo}/100",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -828,8 +944,8 @@ fun EstimacionesScreen(
                 item {
                     val hotCard: @Composable () -> Unit = {
                         GlassCard(highlightBorder = true) {
-                            Text("Números Calientes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = HotCoral)
-                            Text("Mayor impulso y frecuencia en los últimos sorteos", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Calientes · Los que más salen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = HotCoral)
+                            Text("Números con más salidas recientes", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.height(12.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -849,8 +965,8 @@ fun EstimacionesScreen(
 
                     val coldCard: @Composable () -> Unit = {
                         GlassCard(highlightBorder = true) {
-                            Text("Números Fríos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
-                            Text("Mayor cantidad de sorteos seguidos sin salir", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Fríos · Los más atrasados", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                            Text("Llevan más sorteos seguidos sin salir", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.height(12.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

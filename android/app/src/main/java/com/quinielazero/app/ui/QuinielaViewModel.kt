@@ -340,7 +340,11 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
             withContext(Dispatchers.IO) {
                 runCatching { HistorialBootstrap(getApplication(), db).ensureSeededFromAssets() }
                 plusInitStarted = true
-                runCatching { plusBootstrap.ensureInitialized() }
+                runCatching {
+                    plusBootstrap.ensureInitialized()
+                    val seededDraws = db.sorteoDao().getAllOnce().mapNotNull { it.toDomain() }
+                    plusBootstrap.syncFromNocturnaProvincia(seededDraws)
+                }
             }
             plusReadyState.value = true
             isBootstrapping.value = false
@@ -501,6 +505,13 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
                 dataSourcesManager.syncAllSources(includeDirectScrape)
             }.getOrElse {
                 SyncReport(0, 0, true, "Modo offline · Usando historial local guardado.")
+            }
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    plusBootstrap.ensureInitialized()
+                    val freshDraws = db.sorteoDao().getAllOnce().mapNotNull { it.toDomain() }
+                    plusBootstrap.syncFromNocturnaProvincia(freshDraws)
+                }
             }
             offlineMode.value = report.offlineFallback
             syncBanner.value = if (report.nuevosGuardados > 0) {
@@ -682,36 +693,6 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
             plusEditingJugadaState.value = null
         }
         toastMessage.value = "Jugada eliminada."
-    }
-
-    fun registerOfficialPlusResult(
-        fechaRaw: String,
-        rawNumbersText: String,
-        notas: String = ""
-    ): Boolean {
-        val fechaIso = QuinielaPlusCsvParser.normalizeDateIso(fechaRaw)
-        if (fechaIso == null) {
-            toastMessage.value = "Fecha del sorteo inválida. Usá AAAA-MM-DD o DD/MM/AAAA."
-            return false
-        }
-        val parsed = QuinielaPlusCsvParser.parseManualDrawNumbers(rawNumbersText)
-        if (parsed == null) {
-            toastMessage.value = "Ingresá entre 8 y 20 números válidos (2 o 4 cifras separados por espacio o coma)."
-            return false
-        }
-        val (nums2, nums4) = parsed
-        val sorteo = PlusSorteo(
-            fechaIso = fechaIso,
-            numerosPlus = nums2,
-            numerosCompletos4 = nums4,
-            origen = "Registro Oficial Manual",
-            notas = notas.trim().ifEmpty { "${nums2.size} extracciones" }
-        )
-        viewModelScope.launch(Dispatchers.IO) {
-            db.plusSorteoDao().upsertOne(PlusSorteoEntity.fromDomain(sorteo))
-        }
-        toastMessage.value = "Resultado $fechaIso guardado en Historial y jugadas recalculadas."
-        return true
     }
 
     fun updatePlusReglasPremios(transform: (PlusReglasPremios) -> PlusReglasPremios) {
