@@ -292,20 +292,28 @@ class QuinielaPlusBootstrap(
     suspend fun syncFromNocturnaProvincia(draws: List<SorteoDomain>) = withContext(Dispatchers.IO) {
         if (!prefsStore.isBootstrapDone()) return@withContext
         val deleted = prefsStore.getManuallyDeletedDates()
-        val existingDates = dao.getAllOnce().map { it.fechaIso }.toSet()
+        val existingByDate = dao.getAllOnce().associateBy { it.fechaIso }
         val nuevas = draws
             .filter { it.loteria == Jurisdiccion.PROVINCIA && it.turno == TurnoSorteo.NOCTURNA && it.numeros.size == 20 }
-            .filter { it.fechaIso !in existingDates && it.fechaIso !in deleted }
+            .filter { it.fechaIso !in deleted }
             .distinctBy { it.fechaIso }
-            .map { d ->
-                PlusSorteoEntity(
-                    fechaIso = d.fechaIso,
-                    numerosPlusCsv = d.numeros.map { it.takeLast(2).padStart(2, '0') }.joinToString(","),
-                    numeros4Csv = d.numeros.map { it.padStart(4, '0').takeLast(4) }.joinToString(","),
-                    origen = "Auto Nocturna Provincia (${d.estado.label})",
-                    notas = "Sincronizado automáticamente",
-                    createdAtMs = System.currentTimeMillis()
-                )
+            .mapNotNull { d ->
+                val nums2 = d.numeros.joinToString(",") { it.takeLast(2).padStart(2, '0') }
+                val nums4 = d.numeros.joinToString(",") { it.padStart(4, '0').takeLast(4) }
+                val origen = "Auto Nocturna Provincia (${d.estado.label})"
+                val prev = existingByDate[d.fechaIso]
+                if (prev == null || (prev.origen.startsWith("Auto ") && (prev.numeros4Csv != nums4 || prev.origen != origen))) {
+                    PlusSorteoEntity(
+                        fechaIso = d.fechaIso,
+                        numerosPlusCsv = nums2,
+                        numeros4Csv = nums4,
+                        origen = origen,
+                        notas = "Sincronizado automáticamente",
+                        createdAtMs = prev?.createdAtMs ?: System.currentTimeMillis()
+                    )
+                } else {
+                    null
+                }
             }
         if (nuevas.isNotEmpty()) {
             db.withTransaction {

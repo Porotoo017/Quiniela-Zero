@@ -406,6 +406,21 @@ class QuinielaZeroTests {
         assertTrue(plusRes.combinacionesSugeridas.isNotEmpty())
         assertTrue("Motor Plus demasiado lento (${tpElapsed}ms)", tpElapsed < 3000L)
     }
+    @Test
+    fun snapshot_json_preserves_verified_status_for_provincia_ciudad_and_plus() {
+        val numsJson = sample20(4321).joinToString(",") { "\"$it\"" }
+        val raw = """{"sorteos_recientes":[{"loteria":"PROVINCIA","fecha":"2026-11-28","turno":"NOCTURNA","numeros":[$numsJson],"estado":"VERIFICADO","fuente_primaria":"loteriadelaciudad_api","fuente_secundaria":"vivitusuerte.com","nro_sorteo":"12345"}]}"""
+        val parsed = com.quinielazero.app.core.network.DataParsers.parseSnapshotJson(raw)
+        assertEquals(2, parsed.size)
+        val cal = SorteoCalendarProvider()
+        val mgr = DataSourcesManager(FakeSorteoDao(), FakeHealthDao(), cal)
+        val consolidated = mgr.crossValidate(parsed)
+        assertEquals(1, consolidated.size)
+        assertEquals(EstadoVerificacion.VERIFICADO, consolidated[0].estado)
+        assertEquals("2026-11-28", consolidated[0].fechaIso)
+        assertEquals(TurnoSorteo.NOCTURNA, consolidated[0].turno)
+    }
+
 }
 
 private class FakeSorteoDao : SorteoDao {

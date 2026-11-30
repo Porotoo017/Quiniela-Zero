@@ -213,16 +213,32 @@ object DataParsers {
                 val numsArr = o.optJSONArray("numeros") ?: continue
                 val nums = (0 until numsArr.length()).map { numsArr.getString(it).padStart(4, '0') }
                 if (isValidExtracto(nums)) {
+                    val f1 = o.optString("fuente_primaria", "github-snapshot").ifBlank { "github-snapshot" }
+                    val f2 = o.optString("fuente_secundaria", "").trim()
+                    val estadoSnap = o.optString("estado", "").uppercase()
+                    val nro = o.optString("nro_sorteo")
                     out.add(
                         ParsedDrawCandidate(
                             loteria = jur,
                             fechaIso = fechaIso,
                             turno = turno,
                             numeros = nums,
-                            fuente = o.optString("fuente_primaria", "github-snapshot"),
-                            nroSorteo = o.optString("nro_sorteo")
+                            fuente = f1,
+                            nroSorteo = nro
                         )
                     )
+                    if (estadoSnap == "VERIFICADO" && f2.isNotEmpty() && f2 != f1) {
+                        out.add(
+                            ParsedDrawCandidate(
+                                loteria = jur,
+                                fechaIso = fechaIso,
+                                turno = turno,
+                                numeros = nums,
+                                fuente = f2,
+                                nroSorteo = nro
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -257,6 +273,7 @@ class DataSourcesManager(
             val req = Request.Builder()
                 .url(url)
                 .header("User-Agent", "QuinielaZero-Android/2.0")
+                .header("Cache-Control", "no-cache")
                 .build()
             val result = runCatching {
                 client.newCall(req).execute().use { resp ->

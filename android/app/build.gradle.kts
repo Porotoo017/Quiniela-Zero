@@ -13,8 +13,8 @@ android {
         applicationId = "com.quinielazero.promax"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "3.2.1-ProMax"
+        versionCode = 9
+        versionName = "3.2.2-ProMax"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

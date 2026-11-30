@@ -33,6 +33,8 @@ import com.quinielazero.app.core.network.DataSourcesManager
 import com.quinielazero.app.data.local.EncryptedTicketStore
 import com.quinielazero.app.data.local.HistorialBootstrap
 import com.quinielazero.app.data.local.QuinielaDatabase
+import com.quinielazero.app.data.local.QuinielaPlusBootstrap
+import com.quinielazero.app.data.local.QuinielaPlusPrefsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -238,7 +240,14 @@ class NotificationAlarmReceiver : BroadcastReceiver() {
                 val syncMgr = DataSourcesManager(db.sorteoDao(), db.fuenteSaludDao(), calendar)
                 runCatching { syncMgr.syncAllSources(includeDirectScrape = true) }
 
-                // Si es alarma silenciosa post-sorteo, solo auto-guarda los sorteos en el historial Room
+                val plusBootstrap = QuinielaPlusBootstrap(context, db, QuinielaPlusPrefsStore(context))
+                runCatching {
+                    plusBootstrap.ensureInitialized()
+                    val syncedDraws = db.sorteoDao().getAllOnce().mapNotNull { it.toDomain() }
+                    plusBootstrap.syncFromNocturnaProvincia(syncedDraws)
+                }
+
+                // Si es alarma silenciosa post-sorteo, solo auto-guarda Provincia, Ciudad y Quiniela Plus en Room
                 if (kind == NotificationScheduler.KIND_AUTO_SYNC) {
                     return@launch
                 }
@@ -338,9 +347,18 @@ class AutoSyncDrawsWorker(
     override suspend fun doWork(): Result {
         val db = QuinielaDatabase.getInstance(applicationContext)
         HistorialBootstrap(applicationContext, db).ensureSeededFromAssets()
-        val calendar = SorteoCalendarProvider()
+        val config = runCatching { EncryptedTicketStore(applicationContext).loadConfig() }.getOrElse { ConfiguracionApp() }
+        val calendar = SorteoCalendarProvider().apply {
+            updateHolidayConfig(config.holidayMode, config.holidayDates)
+        }
         val mgr = DataSourcesManager(db.sorteoDao(), db.fuenteSaludDao(), calendar)
         val report = runCatching { mgr.syncAllSources(includeDirectScrape = true) }.getOrNull()
+        val plusBootstrap = QuinielaPlusBootstrap(applicationContext, db, QuinielaPlusPrefsStore(applicationContext))
+        runCatching {
+            plusBootstrap.ensureInitialized()
+            val syncedDraws = db.sorteoDao().getAllOnce().mapNotNull { it.toDomain() }
+            plusBootstrap.syncFromNocturnaProvincia(syncedDraws)
+        }
         return if (report != null) Result.success() else Result.retry()
     }
 }
