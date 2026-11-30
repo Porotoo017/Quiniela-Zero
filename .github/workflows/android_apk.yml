@@ -39,24 +39,31 @@ jobs:
         working-directory: android
         run: gradle assembleRelease --no-daemon
 
+      - name: Verificar firma APK con apksigner
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose android/app/build/outputs/apk/release/app-release.apk
+          fi
+
       - name: Renombrar APK para distribución
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk Quiniela-Zero-ProMax.apk
+          cp android/app/build/outputs/apk/release/app-release.apk Quiniela-Zero.apk
 
       - name: Subir artefacto APK a GitHub Actions
         uses: actions/upload-artifact@v4
         with:
-          name: Quiniela-Zero-ProMax-APK
-          path: Quiniela-Zero-ProMax.apk
+          name: Quiniela-Zero-APK
+          path: Quiniela-Zero.apk
           retention-days: 90
 
       - name: Publicar APK en GitHub Release (descarga directa 1 clic)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0-promax
-          name: Quiniela-Zero Pro Max (APK Android)
+          tag_name: v3.3.0
+          name: Quiniela-Zero (APK Android)
           body: |
-            Compilación automática verificada de **Quiniela-Zero Pro Max**.
-            - Incluye historial completo precargado de Provincia (2025–2026) y Ciudad (2024–2026) + sincronización automática continua.
-            - Descargá `Quiniela-Zero-ProMax.apk`, habilitá "Orígenes desconocidos" en Android y tocá el archivo para instalar.
-          files: Quiniela-Zero-ProMax.apk
+            Compilación automática verificada de **Quiniela-Zero**.
+            - Incluye historial completo precargado de Provincia, Ciudad y Quiniela Plus + sincronización automática diaria.
+            - Descargá `Quiniela-Zero.apk`, habilitá "Instalar apps desconocidas" en Android y tocá el archivo para instalar.
+          files: Quiniela-Zero.apk

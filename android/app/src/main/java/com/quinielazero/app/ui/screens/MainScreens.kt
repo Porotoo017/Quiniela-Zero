@@ -309,7 +309,7 @@ fun QuinielaZeroRoot(
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                         Text(
-                                            "Pro Max · ${state.allDraws.size} sorteos",
+                                            "${state.allDraws.size} sorteos guardados",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -508,7 +508,6 @@ private fun CinematicSplashOverlay() {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text("QUINIELA-ZERO", style = MaterialTheme.typography.headlineMedium, color = GoldBright)
-            Text("PRO MAX", style = MaterialTheme.typography.labelMedium, color = CyanNeon)
         }
     }
 }
@@ -566,7 +565,7 @@ fun EstimacionesScreen(
                 } else {
                     "Cargando base histórica de Provincia y Ciudad..."
                 },
-                badgeText = "PRO MAX",
+                badgeText = "OFICIAL",
                 height = 116.dp
             )
         }

@@ -362,7 +362,7 @@ class ExportManager(private val context: Context) {
         val titlePaint = Paint().apply { textSize = 16f; isFakeBoldText = true }
         val bodyPaint = Paint().apply { textSize = 10f }
 
-        canvas.drawText("Quiniela-Zero Pro Max · Respaldo Oficial de Historial", 36f, 44f, titlePaint)
+        canvas.drawText("Quiniela-Zero · Respaldo Oficial de Historial", 36f, 44f, titlePaint)
         canvas.drawText("Total registros exportados: ${draws.size} (mostrando últimos 40)", 36f, 64f, bodyPaint)
 
         var y = 92f

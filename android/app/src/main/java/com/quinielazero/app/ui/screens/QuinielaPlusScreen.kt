@@ -1,8 +1,5 @@
 package com.quinielazero.app.ui.screens
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,10 +31,7 @@ import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.IosShare
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -247,16 +241,7 @@ fun QuinielaPlus(
         }
     }
 
-    // Diálogo único de confirmación de mapeo si un CSV externo tiene columnas ambiguas
-    plusState.pendingCsvMapping?.let { suggestion ->
-        PlusCsvMappingDialog(
-            suggestion = suggestion,
-            onConfirm = { dateCol, numCols, packedCol ->
-                viewModel.confirmPlusCsvMapping(dateCol, numCols, packedCol)
-            },
-            onDismiss = { viewModel.dismissPlusCsvMapping() }
-        )
-    }
+
 }
 
 // =============================================================================
@@ -1026,28 +1011,11 @@ private fun HistorialDeSorteosSection(
     state: MainUiState,
     viewModel: QuinielaViewModel
 ) {
-    val context = LocalContext.current
     val plus = state.plusModule
     val historial = plus.historial
 
     var searchQuery by remember { mutableStateOf("") }
     var visibleLimit by remember { mutableStateOf(40) }
-    var showPasteDialog by remember { mutableStateOf(false) }
-    var showClearConfirm by remember { mutableStateOf(false) }
-
-    val filePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            val content = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-            }.getOrNull()
-            val name = uri.lastPathSegment?.substringAfterLast('/') ?: "archivo_importado"
-            if (!content.isNullOrBlank()) {
-                viewModel.importPlusFileContent(content, name)
-            }
-        }
-    }
 
     val filteredDraws = remember(historial, searchQuery) {
         val q = searchQuery.trim()
@@ -1069,53 +1037,19 @@ private fun HistorialDeSorteosSection(
     ) {
         item {
             GlassCard(highlightBorder = historial.isNotEmpty()) {
-                Text("Base Histórica de Quiniela Plus", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text("Historial Oficial de Quiniela Plus", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Total sorteos persistidos: ${historial.size} · Rango: $oldestDate a $newestDate",
+                    "Total sorteos guardados: ${historial.size} · Rango: $oldestDate a $newestDate",
                     style = MaterialTheme.typography.labelMedium,
                     color = GoldBright
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Se carga automáticamente desde el CSV histórico del proyecto, guarda cada resultado oficial registrado en Control de Jugadas y recalcula el Análisis Predictivo ante cada cambio.",
+                    "Se actualiza automáticamente todos los días con cada sorteo nocturno de Provincia, controla tus jugadas y recalcula el Análisis Predictivo.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(Modifier.height(10.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = { filePicker.launch(arrayOf("text/*", "application/json", "application/octet-stream", "*/*")) },
-                        colors = ButtonDefaults.buttonColors(containerColor = GoldBright, contentColor = Color(0xFF141100))
-                    ) {
-                        Icon(Icons.Outlined.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Importar CSV/JSON/TXT")
-                    }
-                    OutlinedButton(onClick = { showPasteDialog = true }) {
-                        Text("Pegar texto")
-                    }
-                    OutlinedButton(onClick = { viewModel.exportPlusHistoryCsv() }) {
-                        Icon(Icons.Outlined.IosShare, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Exportar CSV")
-                    }
-                    OutlinedButton(onClick = { viewModel.reimportBaseCsvToPlus() }) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Restaurar CSV base")
-                    }
-                    if (historial.isNotEmpty()) {
-                        OutlinedButton(onClick = { showClearConfirm = true }) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = AlertRed, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Vaciar todo", color = AlertRed)
-                        }
-                    }
-                }
             }
         }
 
@@ -1166,37 +1100,6 @@ private fun HistorialDeSorteosSection(
         item { ResponsibleGamingFooter() }
     }
 
-    if (showPasteDialog) {
-        PastePlusHistoryDialog(
-            onImport = { raw, name ->
-                viewModel.importPlusFileContent(raw, name)
-                showPasteDialog = false
-            },
-            onDismiss = { showPasteDialog = false }
-        )
-    }
-
-    if (showClearConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearConfirm = false },
-            title = { Text("Vaciar historial Quiniela Plus") },
-            text = { Text("¿Querés eliminar los ${historial.size} sorteos del historial Plus? Podrás restaurar el CSV base o importar otro archivo cuando quieras.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.clearAllPlusHistory()
-                        showClearConfirm = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = AlertRed, contentColor = Color.White)
-                ) {
-                    Text("Vaciar historial")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearConfirm = false }) { Text("Cancelar") }
-            }
-        )
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1257,133 +1160,6 @@ private fun PlusSorteoHistoryCard(
     }
 }
 
-@Composable
-private fun PastePlusHistoryDialog(
-    onImport: (raw: String, fileName: String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var text by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Importar CSV / JSON / TXT pegado") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Pegá filas con fecha y números (CSV, TXT separado por coma/; o JSON). Se detectan duplicados automáticamente por fecha.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text("Contenido del archivo") },
-                    minLines = 5,
-                    maxLines = 8,
-                    colors = plusTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onImport(text, "pegado_manual.txt") },
-                enabled = text.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = GoldBright, contentColor = Color(0xFF141100))
-            ) {
-                Text("Analizar e importar")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar") }
-        }
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PlusCsvMappingDialog(
-    suggestion: PlusCsvMappingSuggestion,
-    onConfirm: (dateCol: Int, numberCols: List<Int>, packedCol: Int?) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var selectedDateCol by remember(suggestion) { mutableStateOf(suggestion.suggestedDateCol) }
-    var selectedPackedCol by remember(suggestion) { mutableStateOf(suggestion.suggestedPackedCol) }
-    val selectedNumCols = remember(suggestion) {
-        mutableStateListOf<Int>().apply { addAll(suggestion.suggestedNumberCols) }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Confirmar columnas (${suggestion.fileName})") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    "El archivo no tiene encabezados estándar exactos. Confirmá por única vez qué columna es la fecha y cuáles contienen los números:",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text("Columna de FECHA:", style = MaterialTheme.typography.labelMedium, color = GoldBright)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    suggestion.headers.forEachIndexed { idx, header ->
-                        FilterChip(
-                            selected = selectedDateCol == idx,
-                            onClick = { selectedDateCol = idx },
-                            label = { Text(header.ifBlank { "Col ${idx + 1}" }) },
-                            colors = plusChipColors()
-                        )
-                    }
-                }
-                Text("Columnas con NÚMEROS (tocá una columna agrupada o múltiples individuales):", style = MaterialTheme.typography.labelMedium, color = EmeraldNeon)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    suggestion.headers.forEachIndexed { idx, header ->
-                        if (idx == selectedDateCol) return@forEachIndexed
-                        val isNum = idx in selectedNumCols || selectedPackedCol == idx
-                        FilterChip(
-                            selected = isNum,
-                            onClick = {
-                                selectedPackedCol = null
-                                if (idx in selectedNumCols) selectedNumCols.remove(idx) else selectedNumCols.add(idx)
-                            },
-                            label = { Text(header.ifBlank { "Col ${idx + 1}" }) },
-                            colors = plusChipColors()
-                        )
-                    }
-                }
-                if (suggestion.sampleRows.isNotEmpty()) {
-                    Text("Vista previa (primeras filas):", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    suggestion.sampleRows.take(3).forEach { row ->
-                        Text(
-                            row.joinToString(" | "),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val packed = if (selectedNumCols.size == 1 && selectedPackedCol == null) {
-                        val sample = suggestion.sampleRows.firstOrNull()?.getOrNull(selectedNumCols.first()).orEmpty()
-                        if (Regex("\\d{1,4}").findAll(sample).count() >= 8) selectedNumCols.first() else null
-                    } else selectedPackedCol
-                    onConfirm(selectedDateCol, selectedNumCols.sorted(), packed)
-                },
-                enabled = selectedNumCols.isNotEmpty() || selectedPackedCol != null,
-                colors = ButtonDefaults.buttonColors(containerColor = GoldBright, contentColor = Color(0xFF141100))
-            ) {
-                Text("Confirmar e importar")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar") }
-        }
-    )
-}
-
 // =============================================================================
 // SUBMÓDULO 3: ANÁLISIS PREDICTIVO PLUS (100% DETERMINÍSTICO)
 // =============================================================================
@@ -1417,10 +1193,10 @@ private fun AnalisisPredictivoPlusSection(
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
-                            onClick = { viewModel.reimportBaseCsvToPlus() },
+                            onClick = { viewModel.refreshFromSources(true) },
                             colors = ButtonDefaults.buttonColors(containerColor = GoldBright, contentColor = Color(0xFF141100))
                         ) {
-                            Text("Cargar CSV histórico")
+                            Text("Actualizar sorteos")
                         }
                         OutlinedButton(onClick = onGoToHistorial) {
                             Text("Ir a Historial")

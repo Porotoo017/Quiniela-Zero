@@ -606,7 +606,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
             plusBootstrap.syncFromNocturnaProvincia(currentDraws)
             plusReadyState.value = true
             if (imported > 0) {
-                toastMessage.value = "Historial Plus inicializado automáticamente ($imported sorteos desde CSV)."
+                toastMessage.value = "Historial de Quiniela Plus actualizado ($imported sorteos)."
             }
         }
     }

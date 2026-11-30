@@ -19,7 +19,7 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Motor Cuantitativo Multi-Variable Pro Max (optimizado en Dispatchers.Default):
+ * Motor Cuantitativo Multi-Variable Quiniela-Zero (optimizado en Dispatchers.Default):
  *  - Z-Score Binomial / Poisson frente a la esperanza matemática
  *  - EWMA Multi-Horizonte (corto λ=0.08 vs largo λ=0.012)
  *  - Supervivencia / Hazard-Rate de atraso (Z_atraso)
