@@ -1,6 +1,20 @@
-🏆 <b>REPORTE QUINIELA-ZERO PRO MAX - 29/11/2026</b> 🏆
+🏆 <b>REPORTE QUINIELA-ZERO PRO MAX - 01/12/2026</b> 🏆
 
-📊 <b>PROVINCIA</b> (390 sorteos 90d): <b>80</b> (1.18%), <b>91</b> (1.04%), <b>56</b> (1.08%), <b>83</b> (0.88%), <b>05</b> (0.86%)
-📊 <b>CIUDAD</b> (390 sorteos 90d): <b>13</b> (1.18%), <b>63</b> (1.15%), <b>97</b> (1.08%), <b>62</b> (0.94%), <b>84</b> (1.04%)
+🆕 <b>SORTEOS REGISTRADOS AUTOMATICAMENTE</b>
+• <b>CIUDAD · LA PREVIA</b> (2026-11-28) [NO VERIFICADO]: Cabeza <code>4405</code>
+• <b>CIUDAD · VESPERTINA</b> (2026-11-28) [NO VERIFICADO]: Cabeza <code>8840</code>
+• <b>CIUDAD · LA PREVIA</b> (2026-11-30) [VERIFICADO]: Cabeza <code>5868</code>
+• <b>CIUDAD · MATUTINA</b> (2026-11-30) [VERIFICADO]: Cabeza <code>2817</code>
+• <b>CIUDAD · NOCTURNA</b> (2026-11-30) [VERIFICADO]: Cabeza <code>6582</code>
+• <b>CIUDAD · PRIMERA</b> (2026-11-30) [VERIFICADO]: Cabeza <code>6676</code>
+• <b>CIUDAD · VESPERTINA</b> (2026-11-30) [VERIFICADO]: Cabeza <code>7360</code>
+• <b>PROVINCIA · LA PREVIA</b> (2026-11-30) [VERIFICADO]: Cabeza <code>8712</code>
+• <b>PROVINCIA · MATUTINA</b> (2026-11-30) [VERIFICADO]: Cabeza <code>2182</code>
+• <b>PROVINCIA · NOCTURNA</b> (2026-11-30) [VERIFICADO]: Cabeza <code>5087</code>
+• <b>PROVINCIA · PRIMERA</b> (2026-11-30) [VERIFICADO]: Cabeza <code>0628</code>
+• <b>PROVINCIA · VESPERTINA</b> (2026-11-30) [VERIFICADO]: Cabeza <code>9982</code>
+
+📊 <b>PROVINCIA</b> (385 sorteos 90d): <b>13</b> (1.05%), <b>41</b> (0.94%), <b>30</b> (1.1%), <b>64</b> (1.3%), <b>37</b> (1.34%)
+📊 <b>CIUDAD</b> (385 sorteos 90d): <b>63</b> (1.16%), <b>13</b> (1.17%), <b>82</b> (1.01%), <b>49</b> (1.06%), <b>10</b> (1.14%)
 
 <i>Las probabilidades mostradas son estimaciones estadísticas. Jugá responsablemente.</i>
