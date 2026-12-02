@@ -1,10 +1,7 @@
 🏆 <b>REPORTE QUINIELA-ZERO PRO MAX - 02/12/2026</b> 🏆
 
 🆕 <b>SORTEOS REGISTRADOS AUTOMATICAMENTE</b>
-• <b>CIUDAD · LA PREVIA</b> (2026-12-02) [PENDIENTE]: Cabeza <code>6702</code>
-• <b>CIUDAD · PRIMERA</b> (2026-12-02) [VERIFICADO]: Cabeza <code>3239</code>
-• <b>PROVINCIA · LA PREVIA</b> (2026-12-02) [VERIFICADO]: Cabeza <code>9279</code>
-• <b>PROVINCIA · PRIMERA</b> (2026-12-02) [NO VERIFICADO]: Cabeza <code>9979</code>
+• <b>PROVINCIA · PRIMERA</b> (2026-12-02) [VERIFICADO]: Cabeza <code>9979</code>
 
 📊 <b>PROVINCIA</b> (387 sorteos 90d): <b>31</b> (0.94%), <b>10</b> (1.09%), <b>17</b> (1.25%), <b>37</b> (1.33%), <b>30</b> (1.15%)
 📊 <b>CIUDAD</b> (387 sorteos 90d): <b>17</b> (1.18%), <b>82</b> (1.01%), <b>91</b> (1.15%), <b>25</b> (1.15%), <b>11</b> (1.01%)
