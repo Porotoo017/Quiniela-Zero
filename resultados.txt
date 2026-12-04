@@ -1,8 +1,12 @@
 🏆 <b>REPORTE QUINIELA-ZERO PRO MAX - 03/12/2026</b> 🏆
 
-⏳ En espera: VESPERTINA (03/12/2026), NOCTURNA (03/12/2026)
+🆕 <b>SORTEOS REGISTRADOS AUTOMATICAMENTE</b>
+• <b>CIUDAD · NOCTURNA</b> (2026-12-03) [VERIFICADO]: Cabeza <code>3002</code>
+• <b>CIUDAD · VESPERTINA</b> (2026-12-03) [VERIFICADO]: Cabeza <code>9361</code>
+• <b>PROVINCIA · NOCTURNA</b> (2026-12-03) [VERIFICADO]: Cabeza <code>4700</code>
+• <b>PROVINCIA · VESPERTINA</b> (2026-12-03) [VERIFICADO]: Cabeza <code>0131</code>
 
-📊 <b>PROVINCIA</b> (388 sorteos 90d): <b>17</b> (1.24%), <b>84</b> (1.03%), <b>68</b> (1.01%), <b>58</b> (0.91%), <b>57</b> (1.22%)
-📊 <b>CIUDAD</b> (388 sorteos 90d): <b>78</b> (0.91%), <b>82</b> (0.99%), <b>17</b> (1.17%), <b>00</b> (1.04%), <b>25</b> (1.13%)
+📊 <b>PROVINCIA</b> (390 sorteos 90d): <b>84</b> (1.03%), <b>82</b> (1.08%), <b>51</b> (0.87%), <b>87</b> (1.13%), <b>32</b> (0.83%)
+📊 <b>CIUDAD</b> (390 sorteos 90d): <b>42</b> (1.05%), <b>41</b> (0.99%), <b>82</b> (0.99%), <b>00</b> (1.04%), <b>65</b> (1.1%)
 
 <i>Las probabilidades mostradas son estimaciones estadísticas. Jugá responsablemente.</i>
