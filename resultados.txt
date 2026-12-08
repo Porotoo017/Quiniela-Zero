@@ -1,18 +1,5 @@
 🏆 <b>REPORTE QUINIELA-ZERO PRO MAX - 08/12/2026</b> 🏆
 
-🆕 <b>SORTEOS REGISTRADOS AUTOMATICAMENTE</b>
-• <b>CIUDAD · VESPERTINA</b> (2026-12-05) [NO VERIFICADO]: Cabeza <code>3476</code>
-• <b>CIUDAD · LA PREVIA</b> (2026-12-07) [PENDIENTE]: Cabeza <code>2171</code>
-• <b>CIUDAD · MATUTINA</b> (2026-12-07) [VERIFICADO]: Cabeza <code>2624</code>
-• <b>CIUDAD · NOCTURNA</b> (2026-12-07) [VERIFICADO]: Cabeza <code>6249</code>
-• <b>CIUDAD · PRIMERA</b> (2026-12-07) [VERIFICADO]: Cabeza <code>3176</code>
-• <b>CIUDAD · VESPERTINA</b> (2026-12-07) [VERIFICADO]: Cabeza <code>8041</code>
-• <b>PROVINCIA · LA PREVIA</b> (2026-12-07) [VERIFICADO]: Cabeza <code>6051</code>
-• <b>PROVINCIA · MATUTINA</b> (2026-12-07) [VERIFICADO]: Cabeza <code>6967</code>
-• <b>PROVINCIA · NOCTURNA</b> (2026-12-07) [VERIFICADO]: Cabeza <code>8869</code>
-• <b>PROVINCIA · PRIMERA</b> (2026-12-07) [VERIFICADO]: Cabeza <code>8985</code>
-• <b>PROVINCIA · VESPERTINA</b> (2026-12-07) [VERIFICADO]: Cabeza <code>0826</code>
-
 📊 <b>PROVINCIA</b> (385 sorteos 90d): <b>23</b> (1.01%), <b>72</b> (1.01%), <b>14</b> (1.31%), <b>41</b> (0.94%), <b>55</b> (0.96%)
 📊 <b>CIUDAD</b> (385 sorteos 90d): <b>80</b> (1.16%), <b>32</b> (1.23%), <b>00</b> (1.04%), <b>63</b> (1.23%), <b>95</b> (1.05%)
 
