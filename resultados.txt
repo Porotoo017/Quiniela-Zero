@@ -1,9 +1,10 @@
 🏆 <b>REPORTE QUINIELA-ZERO PRO MAX - 16/12/2026</b> 🏆
 
 🆕 <b>SORTEOS REGISTRADOS AUTOMATICAMENTE</b>
-• <b>PROVINCIA · NOCTURNA</b> (2026-12-16) [NO VERIFICADO]: Cabeza <code>2651</code>
+• <b>CIUDAD · NOCTURNA</b> (2026-12-16) [VERIFICADO]: Cabeza <code>3329</code>
+• <b>PROVINCIA · NOCTURNA</b> (2026-12-16) [VERIFICADO]: Cabeza <code>2651</code>
 
-📊 <b>PROVINCIA</b> (385 sorteos 90d): <b>10</b> (1.34%), <b>09</b> (1.12%), <b>77</b> (1.22%), <b>14</b> (1.32%), <b>33</b> (1.04%)
-📊 <b>CIUDAD</b> (384 sorteos 90d): <b>20</b> (1.0%), <b>71</b> (1.12%), <b>77</b> (1.03%), <b>51</b> (1.13%), <b>02</b> (0.96%)
+📊 <b>PROVINCIA</b> (385 sorteos 90d): <b>10</b> (1.34%), <b>09</b> (1.12%), <b>77</b> (1.22%), <b>33</b> (1.04%), <b>14</b> (1.32%)
+📊 <b>CIUDAD</b> (385 sorteos 90d): <b>20</b> (1.0%), <b>71</b> (1.12%), <b>51</b> (1.13%), <b>77</b> (1.03%), <b>78</b> (1.08%)
 
 <i>Las probabilidades mostradas son estimaciones estadísticas. Jugá responsablemente.</i>
