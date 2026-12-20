@@ -15,24 +15,24 @@ import androidx.compose.ui.unit.sp
 import com.quinielazero.app.R
 import com.quinielazero.app.core.model.ThemeMode
 
-val ObsidianBg = Color(0xFF04100B)
-val ObsidianSurface = Color(0xFF0B1F16)
-val ObsidianSurfaceAlt = Color(0xFF133124)
-val ObsidianBorder = Color(0xFF286146)
+val ObsidianBg = Color(0xFF0A0D12)
+val ObsidianSurface = Color(0xFF12171F)
+val ObsidianSurfaceAlt = Color(0xFF1A222D)
+val ObsidianBorder = Color(0xFF283342)
 
-val GoldBright = Color(0xFFFFD700)
-val GoldLightSpecular = Color(0xFFFFF4B8)
-val GoldRichDeep = Color(0xFFD48800)
-val AmberWarm = Color(0xFFFFA500)
-val EmeraldNeon = Color(0xFF14EB8E)
-val EmeraldDeep = Color(0xFF0B462E)
-val HotCoral = Color(0xFFFF6B3D)
-val CyanNeon = Color(0xFF14EB8E)
+val GoldBright = Color(0xFFEAB308)
+val GoldLightSpecular = Color(0xFFFEF08A)
+val GoldRichDeep = Color(0xFFCA8A04)
+val AmberWarm = Color(0xFFF59E0B)
+val EmeraldNeon = Color(0xFF10B981)
+val EmeraldDeep = Color(0xFF064E3B)
+val HotCoral = Color(0xFFF97316)
+val CyanNeon = Color(0xFF10B981)
 val VioletNeon = Color(0xFF8A2BE2)
 
-val IvoryBg = Color(0xFFF1F7F4)
+val IvoryBg = Color(0xFFF4F6F8)
 val IvorySurface = Color(0xFFFFFFFF)
-val IvoryBorder = Color(0xFFB7D2C3)
+val IvoryBorder = Color(0xFFD8E0E8)
 val GoldDeepLight = Color(0xFF8F5F00)
 
 val VerifiedGreen = Color(0xFF22C55E)
@@ -75,7 +75,7 @@ private val LightColors = lightColorScheme(
     onBackground = Color(0xFF0D1D15),
     surface = IvorySurface,
     onSurface = Color(0xFF0D1D15),
-    surfaceVariant = Color(0xFFE0EDE6),
+    surfaceVariant = Color(0xFFE9EEF3),
     onSurfaceVariant = Color(0xFF395246),
     outline = IvoryBorder
 )

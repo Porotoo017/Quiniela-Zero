@@ -67,25 +67,20 @@ fun GlassCard(
     highlightBorder: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val borderBrush = if (highlightBorder) {
-        Brush.linearGradient(listOf(GoldBright.copy(alpha = 0.88f), EmeraldNeon.copy(alpha = 0.72f)))
+    val borderColor = if (highlightBorder) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
     } else {
-        Brush.linearGradient(
-            listOf(
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.90f),
-                GoldBright.copy(alpha = 0.28f)
-            )
-        )
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.70f)
     }
 
     val onSurf = MaterialTheme.colorScheme.onSurface
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
         contentColor = onSurf,
-        border = BorderStroke(1.2.dp, borderBrush),
-        tonalElevation = 6.dp
+        border = BorderStroke(1.dp, borderColor),
+        tonalElevation = 2.dp
     ) {
         CompositionLocalProvider(LocalContentColor provides onSurf) {
             Column(
@@ -109,14 +104,11 @@ fun LuckyBannerCard(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = height),
-        shape = RoundedCornerShape(22.dp),
-        color = Color(0xFF051810),
+        shape = RoundedCornerShape(18.dp),
+        color = Color(0xFF0E141C),
         contentColor = Color.White,
-        border = BorderStroke(
-            1.3.dp,
-            Brush.linearGradient(listOf(GoldBright.copy(alpha = 0.85f), EmeraldNeon.copy(alpha = 0.7f)))
-        ),
-        tonalElevation = 6.dp
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)),
+        tonalElevation = 2.dp
     ) {
         Box(modifier = Modifier.fillMaxWidth().heightIn(min = height)) {
             Image(
@@ -131,9 +123,9 @@ fun LuckyBannerCard(
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                Color(0xFF03110B).copy(alpha = 0.94f),
-                                Color(0xFF04160E).copy(alpha = 0.78f),
-                                Color(0xFF04160E).copy(alpha = 0.36f)
+                                Color(0xFF0A0D12).copy(alpha = 0.96f),
+                                Color(0xFF0E141C).copy(alpha = 0.84f),
+                                Color(0xFF0E141C).copy(alpha = 0.45f)
                             )
                         )
                     )

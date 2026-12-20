@@ -711,14 +711,13 @@ object QuinielaPlusAnalyticsEngine {
         return (0..99).map { i ->
             val scaled0to100 = (35.0 + ((rawScores[i] - minScore) / span) * 64.0).roundToInt().coerceIn(1, 99)
             val isOutlier = abs(basic.zScore[i]) >= 1.8
-            val explicacion = buildString {
-                append("Apareció ${basic.freq[i]}x (${String.format(Locale.US, "%.2f", basic.relPct[i])}%)")
-                append(" · Atraso ${basic.gap[i]} (media ${String.format(Locale.US, "%.1f", basic.meanGapPerNum[i])})")
-                append(" · Term.${i % 10}")
-                append(" · Markov ${String.format(Locale.US, "%.2f", temporal.markovLift[i])}x")
-                if (isOutlier) {
-                    append(if (basic.zScore[i] > 0) " · Atípico alto (z=+${String.format(Locale.US, "%.1f", basic.zScore[i])})" else " · Atípico bajo (z=${String.format(Locale.US, "%.1f", basic.zScore[i])})")
-                }
+            val explicacion = when {
+                basic.zScore[i] >= 1.2 || basic.recentFreq[i] >= 3 ->
+                    "En racha · ${basic.freq[i]} salidas (${basic.gap[i]} sin salir)"
+                basic.gap[i] >= 10 ->
+                    "Atrasado · ${basic.gap[i]} sorteos sin salir"
+                else ->
+                    "Equilibrado · ${basic.freq[i]} salidas (${basic.gap[i]} sin salir)"
             }
             PlusNumeroStats(
                 numero = fmt2(i),
@@ -784,9 +783,12 @@ object QuinielaPlusAnalyticsEngine {
                 val v = cand.toInt()
                 val dec = v / 10
 
-                // Prevent overloading single decade early (>2 per decade)
+                // Prevent overloading single decade (>2) or duplicating ending digits (prefer 8/8 unique endings)
+                val endDig = v % 10
                 val sameDecCount = tentative.count { (it.toInt() / 10) == dec }
                 if (sameDecCount > 2 && remaining > 0) continue
+                val sameEndCount = tentative.count { (it.toInt() % 10) == endDig }
+                if (sameEndCount > 1 && startAnchor < 6) continue
 
                 // Ensure parity and high/low can still finish in [2..6]
                 val pares = tentative.count { it.toInt() % 2 == 0 }

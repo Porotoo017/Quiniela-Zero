@@ -1,5 +1,6 @@
 package com.quinielazero.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -1141,6 +1142,7 @@ private fun AnalisisPredictivoPlusSection(
     val plus = state.plusModule
     val analisis = plus.analisis
     var showWeightsPanel by remember { mutableStateOf(false) }
+    var showTechnical by remember { mutableStateOf(false) }
 
     if (analisis == null || !analisis.tieneDatos) {
         LazyColumn(
@@ -1191,7 +1193,7 @@ private fun AnalisisPredictivoPlusSection(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Análisis Predictivo Plus", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                         Text(
-                            "Último sorteo: ${analisis.fechaUltimoSorteo} · Ventana: ${analisis.totalSorteosAnalizados}/${analisis.totalSorteosHistorico} sorteos",
+                            "Último: ${analisis.fechaUltimoSorteo} · ${analisis.totalSorteosAnalizados} sorteos analizados",
                             style = MaterialTheme.typography.labelMedium,
                             color = GoldBright
                         )
@@ -1340,39 +1342,63 @@ private fun AnalisisPredictivoPlusSection(
             }
         }
 
-        // D) Ranking de candidatos ponderados con explicación
+        // Detalle técnico colapsable (oculto por defecto para evitar ruido visual)
         item {
             GlassCard {
-                Text("Los 15 números más recomendados", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(4.dp))
-                Text("Tocá cualquier número para sumarlo o quitarlo de tu boleta en Control de Jugadas.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(10.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    analisis.rankingCandidatos.take(15).forEachIndexed { idx, stat ->
-                        CandidateExplanationRow(
-                            rank = idx + 1,
-                            stat = stat,
-                            selected = stat.numero in state.plusNumbers,
-                            onToggle = { viewModel.togglePlusNumber(stat.numero) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showTechnical = !showTechnical }
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Ver detalle técnico",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
+                        Text(
+                            if (showTechnical) "Tocar para ocultar cálculos" else "Top 15, patrones, terminaciones y tendencias",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        if (showTechnical) "Ocultar" else "Abrir",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+                AnimatedVisibility(visible = showTechnical) {
+                    Column(
+                        modifier = Modifier.padding(top = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                        Text(
+                            "Ranking ampliado (tocá para cargar)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            analisis.rankingCandidatos.take(15).forEachIndexed { idx, stat ->
+                                CandidateExplanationRow(
+                                    rank = idx + 1,
+                                    stat = stat,
+                                    selected = stat.numero in state.plusNumbers,
+                                    onToggle = { viewModel.togglePlusNumber(stat.numero) }
+                                )
+                            }
+                        }
+                        BasicStatsCard(analisis = analisis)
+                        PatternsStatsCard(analisis = analisis)
+                        TemporalStatsCard(analisis = analisis)
                     }
                 }
             }
-        }
-
-        // A) Análisis Estadístico Básico
-        item {
-            BasicStatsCard(analisis = analisis)
-        }
-
-        // B) Análisis de Patrones
-        item {
-            PatternsStatsCard(analisis = analisis)
-        }
-
-        // C) Análisis Temporal, Ciclos y Markov
-        item {
-            TemporalStatsCard(analisis = analisis)
         }
 
         item { ResponsibleGamingFooter() }
@@ -1461,22 +1487,19 @@ private fun CandidateExplanationRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text("#$rank", style = NumericCellStyle, color = GoldBright)
-        TempNumberBadge(number = stat.numero, subLabel = "${stat.puntaje0a100} pts", isHot = stat.puntaje0a100 >= 75)
+        TempNumberBadge(number = stat.numero, subLabel = "${stat.frecuenciaAbsoluta}x", isHot = stat.puntaje0a100 >= 75)
         Column(modifier = Modifier.weight(1f)) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text("Puntaje ${stat.puntaje0a100}/100", style = MaterialTheme.typography.labelMedium, color = EmeraldNeon, fontWeight = FontWeight.Bold)
-                Text(
-                    "Salió ${stat.frecuenciaAbsoluta}x · Atraso ${stat.atrasoSorteos} sort.",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.height(2.dp))
-            Text(stat.explicacion, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                stat.explicacion,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                if (selected) "En tu boleta · tocar para quitar" else "Tocar para sumar a la boleta",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (selected) EmeraldNeon else MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

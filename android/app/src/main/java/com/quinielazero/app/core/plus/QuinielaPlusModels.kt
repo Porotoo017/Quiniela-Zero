@@ -100,10 +100,10 @@ data class PlusResumenJugadas(
  * Pesos configurables por el usuario para la ponderación del motor Análisis Predictivo Plus.
  */
 data class PlusPesosMotor(
-    val pesoFrecuencia: Double = 0.30,
-    val pesoAtraso: Double = 0.25,
-    val pesoPatrones: Double = 0.25,
-    val pesoTemporalMarkov: Double = 0.20
+    val pesoFrecuencia: Double = 0.45,
+    val pesoAtraso: Double = 0.30,
+    val pesoPatrones: Double = 0.15,
+    val pesoTemporalMarkov: Double = 0.10
 )
 
 data class PlusNumeroStats(
