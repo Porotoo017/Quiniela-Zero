@@ -138,8 +138,14 @@ class QuinielaZeroTests {
         assertFalse(sundayRes.esDiaDeSorteo)
         assertEquals("Sugerencia de jugadas para la semana", sundayRes.tituloModo)
         assertEquals(5, sundayRes.candidatos.size)
-        assertTrue(sundayRes.candidatos.first().resumen.contains("Basado en"))
-        assertTrue(sundayRes.candidatos.first().resumen.contains("±"))
+        val first = sundayRes.candidatos.first()
+        assertTrue(first.margenErrorPct > 0.0)
+        assertTrue(
+            first.resumen.startsWith("En racha") ||
+                first.resumen.startsWith("Atrasado") ||
+                first.resumen.startsWith("Equilibrado")
+        )
+        assertTrue(sundayRes.candidatos.map { it.numero.last() }.toSet().size >= 4)
     }
 
     @Test
