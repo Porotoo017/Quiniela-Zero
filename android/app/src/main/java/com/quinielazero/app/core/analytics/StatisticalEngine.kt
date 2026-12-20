@@ -1,6 +1,7 @@
 package com.quinielazero.app.core.analytics
 
 import com.quinielazero.app.core.calendar.SorteoCalendarProvider
+import com.quinielazero.app.core.model.CabezaCheckItem
 import com.quinielazero.app.core.model.CandidatoEstadistico
 import com.quinielazero.app.core.model.EstrategiaSeleccion
 import com.quinielazero.app.core.model.Jurisdiccion
@@ -174,48 +175,104 @@ class StatisticalEngine(
 
         // Walk-forward rápido y acotado (hasta 8 checkpoints sobre cola reciente de <=180 sorteos)
         // para validar consistencia sin bloquear jamás la UI.
-        val evalTarget = if (totalSorteos > 220) targetDraws.takeLast(220) else targetDraws
-        val evalOpp = if (oppositeDraws.size > 220) oppositeDraws.takeLast(220) else oppositeDraws
-        val evalSpan = min(60, (evalTarget.size - 20).coerceAtLeast(0))
+        // Real draw-by-draw out-of-sample Cabeza check (last 40 draws — zero leakage, fast)
+        val evalTarget = if (totalSorteos > 240) targetDraws.takeLast(240) else targetDraws
+        val evalSpan = min(40, (evalTarget.size - 15).coerceAtLeast(0))
         var walkForwardPct = 0.0
         var walkForwardCabPct = 0.0
+        var cabHitsTotal = 0
+        var cabEvaluados = 0
+        val cabezaLog = ArrayList<CabezaCheckItem>(12)
         if (evalSpan >= 5) {
             val startIdx = evalTarget.size - evalSpan
-            val step = max(1, evalSpan / 20)
-            var checked = 0
-            var hits20 = 0
-            var hitsCab = 0
-            var k = startIdx
-            while (k < evalTarget.size) {
-                val sub = evalTarget.subList(0, k)
-                val oppEnd = (evalOpp.size - (evalTarget.size - k)).coerceAtLeast(0)
-                val subOpp = if (oppEnd > 0) evalOpp.subList(0, min(oppEnd, evalOpp.size)) else emptyList()
-                val stepRes = computeMultiFactorScores(
-                    targetDraws = sub,
-                    oppositeDraws = subOpp,
-                    topCount = safeTop,
-                    avoidImmediateRepeat = avoidImmediateRepeat,
-                    includeCrossJurisdiction = includeCrossJurisdiction,
-                    estrategia = estrategia
-                )
-                val nextDraw = evalTarget[k]
-                val cabInt = parseLastTwoDigits(nextDraw.cabeza)
-                var hit20 = false
-                var hitCab = false
-                for (cand in stepRes.candidates) {
-                    val ci = cand.numero.toIntOrNull() ?: -1
-                    if (ci == cabInt) hitCab = true
-                    if (!hit20 && nextDraw.numeros.any { parseLastTwoDigits(it) == ci }) hit20 = true
+            // Incremental EWMA state for instant exact per-draw Cabeza-only + blended check
+            val ewmaS = DoubleArray(100)
+            val ewmaL = DoubleArray(100)
+            val cabS = DoubleArray(100)
+            val cabL = DoubleArray(100)
+            val lastSeen = IntArray(100) { -1 }
+            val lastCab = IntArray(100) { -1 }
+            val dS = exp(-0.04)
+            val dL = exp(-0.008)
+            val dcS = exp(-0.03)
+            val dcL = exp(-0.005)
+            val hits20Arr = BooleanArray(evalSpan)
+            val recentItems = ArrayList<CabezaCheckItem>(evalSpan)
+
+            for (idx in evalTarget.indices) {
+                val draw = evalTarget[idx]
+                if (idx >= startIdx) {
+                    val scores = DoubleArray(100) { v ->
+                        val g = if (lastSeen[v] >= 0) (idx - 1) - lastSeen[v] else idx
+                        val gc = if (lastCab[v] >= 0) (idx - 1) - lastCab[v] else idx
+                        when (estrategia) {
+                            EstrategiaSeleccion.SOLO_CABEZA ->
+                                0.50 * cabL[v] + 0.35 * cabS[v] + 0.15 * min(1.0, gc / 100.0)
+                            EstrategiaSeleccion.EN_RACHA ->
+                                0.70 * ewmaS[v] + 0.30 * ewmaL[v]
+                            EstrategiaSeleccion.ATRASADOS ->
+                                0.75 * min(1.0, g / 18.0) + 0.25 * ewmaL[v]
+                            EstrategiaSeleccion.COBERTURA_APROX ->
+                                0.40 * ewmaS[v] + 0.30 * ewmaL[v] + 0.30 * min(1.0, g / 18.0)
+                            EstrategiaSeleccion.EQUILIBRADO ->
+                                0.45 * ewmaS[v] + 0.30 * ewmaL[v] + 0.25 * min(1.0, g / 18.0)
+                        }
+                    }
+                    val ranked = (0..99).sortedWith(compareByDescending<Int> { scores[it] }.thenBy { it })
+                    val picked = ArrayList<Int>(safeTop)
+                    val ue = BooleanArray(10)
+                    val ud = BooleanArray(10)
+                    for (v in ranked) {
+                        if (picked.size >= safeTop) break
+                        if (avoidImmediateRepeat && idx > 0 && lastSeen[v] == idx - 1) continue
+                        if (ue[v % 10] || ud[v / 10]) continue
+                        if (picked.any { circularDist(v, it) < 3 }) continue
+                        picked.add(v); ue[v % 10] = true; ud[v / 10] = true
+                    }
+                    if (picked.size < safeTop) {
+                        for (v in ranked) {
+                            if (picked.size >= safeTop) break
+                            if (v !in picked) picked.add(v)
+                        }
+                    }
+                    val cabInt = parseLastTwoDigits(draw.cabeza)
+                    val hitCab = cabInt in picked
+                    val hit20 = picked.any { ci -> draw.numeros.any { parseLastTwoDigits(it) == ci } }
+                    if (hitCab) cabHitsTotal++
+                    hits20Arr[idx - startIdx] = hit20
+                    cabEvaluados++
+                    recentItems.add(
+                        CabezaCheckItem(
+                            fechaIso = draw.fechaIso,
+                            turnoLabel = draw.turno.label,
+                            cabezaReal = if (cabInt in 0..99) NUM_STRINGS[cabInt] else "--",
+                            pronostico = picked.map { NUM_STRINGS[it] },
+                            acertoCabeza = hitCab
+                        )
+                    )
                 }
-                if (hit20) hits20++
-                if (hitCab) hitsCab++
-                checked++
-                k += step
+                // Strictly update AFTER evaluating draw (zero leakage!)
+                for (v in 0..99) {
+                    ewmaS[v] *= dS; ewmaL[v] *= dL
+                    cabS[v] *= dcS; cabL[v] *= dcL
+                }
+                for (pos in draw.numeros.indices) {
+                    val v = parseLastTwoDigits(draw.numeros[pos])
+                    if (v !in 0..99) continue
+                    val pw = if (pos == 0) 1.60 else if (pos < 5) 1.20 else 1.0
+                    ewmaS[v] += pw; ewmaL[v] += pw
+                    lastSeen[v] = idx
+                    if (pos == 0) {
+                        cabS[v] += 1.0; cabL[v] += 1.0
+                        lastCab[v] = idx
+                    }
+                }
             }
-            if (checked > 0) {
-                walkForwardPct = (hits20.toDouble() / checked.toDouble()) * 100.0
-                walkForwardCabPct = (hitsCab.toDouble() / checked.toDouble()) * 100.0
+            if (cabEvaluados > 0) {
+                walkForwardCabPct = (cabHitsTotal.toDouble() / cabEvaluados.toDouble()) * 100.0
+                walkForwardPct = (hits20Arr.count { it }.toDouble() / cabEvaluados.toDouble()) * 100.0
             }
+            cabezaLog.addAll(recentItems.asReversed().take(12))
         }
         val candNums = scored.candidates.map { it.numero }
         val termUniq = candNums.mapNotNull { it.lastOrNull() }.distinct().size
@@ -278,7 +335,10 @@ class StatisticalEngine(
             coberturaAprox = covAprox,
             efectividadCabezaPct = walkForwardCabPct,
             azarTeoricoEn20Pct = theoryEn20,
-            azarTeoricoCabezaPct = theoryCab
+            azarTeoricoCabezaPct = theoryCab,
+            cabezaAciertos = cabHitsTotal,
+            cabezaEvaluados = cabEvaluados,
+            ultimosCabeza = cabezaLog
         )
     }
 
@@ -296,6 +356,9 @@ class StatisticalEngine(
         val ewmaShort = DoubleArray(100)
         val ewmaLong = DoubleArray(100)
         val headWeighted = DoubleArray(100)
+        val cabOnlyShort = DoubleArray(100)
+        val cabOnlyLong = DoubleArray(100)
+        val lastCabIdx = IntArray(100) { -1 }
         val seenCount = IntArray(100)
         val lastSeenIdx = IntArray(100) { -1 }
         val gapSum = LongArray(100)
@@ -328,7 +391,12 @@ class StatisticalEngine(
             for (pos in nums.indices) {
                 val n2 = parseLastTwoDigits(nums[pos])
                 if (n2 !in 0..99) continue
-                if (pos == 0) currentHead = n2
+                if (pos == 0) {
+                    currentHead = n2
+                    cabOnlyShort[n2] += exp(-0.03 * age)
+                    cabOnlyLong[n2] += exp(-0.005 * age)
+                    lastCabIdx[n2] = idx
+                }
 
                 freqSlots[n2]++
                 val posWeight = when {
@@ -416,6 +484,8 @@ class StatisticalEngine(
         var maxHeadWeighted = 1.0
         var maxEwmaShort = 1.0
         var maxEwmaLong = 1.0
+        val maxCabS = cabOnlyShort.maxOrNull()?.coerceAtLeast(0.001) ?: 1.0
+        val maxCabL = cabOnlyLong.maxOrNull()?.coerceAtLeast(0.001) ?: 1.0
         var maxOpp = 1.0
         for (i in 0..99) {
             if (headWeighted[i] > maxHeadWeighted) maxHeadWeighted = headWeighted[i]
@@ -484,7 +554,10 @@ class StatisticalEngine(
             // Clean Empirical Bayes blend validated out-of-sample on 7,075 draws
             // (eliminates noisy small-sample Markov lift, gambler's fallacy balance & cross-lottery bleed)
             val smoothGap = (currentGap.toDouble() / 18.0).coerceIn(0.0, 1.0)
+            val cabGapNorm = ((if (lastCabIdx[num] >= 0) (n - 1) - lastCabIdx[num] else n).toDouble() / 100.0).coerceIn(0.0, 1.0)
             val composite = when (estrategia) {
+                EstrategiaSeleccion.SOLO_CABEZA ->
+                    (0.50 * (cabOnlyLong[num] / maxCabL)) + (0.35 * (cabOnlyShort[num] / maxCabS)) + (0.15 * cabGapNorm)
                 EstrategiaSeleccion.EQUILIBRADO ->
                     (0.45 * ewmaNormShort) + (0.30 * ewmaNormLong) + (0.25 * smoothGap)
                 EstrategiaSeleccion.EN_RACHA ->

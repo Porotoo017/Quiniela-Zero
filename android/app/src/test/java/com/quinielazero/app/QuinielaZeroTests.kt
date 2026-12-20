@@ -491,6 +491,64 @@ class QuinielaZeroTests {
         assertEquals(8, pa.combinacionesSugeridas.first().terminacionesUnicas)
     }
 
+
+    @Test
+    fun v6_cabeza_only_log_and_plus_wheel_and_3mod() = runBlocking {
+        // 1. Modo SOLO_CABEZA genera registro real sorteo-por-sorteo de 1° premio
+        val cal = SorteoCalendarProvider()
+        val draws = (1..40).map { d ->
+            val dt = LocalDate.of(2026, 9, 1).plusDays(d.toLong())
+            val safe = if (dt.dayOfWeek.value == 7) dt.plusDays(1) else dt
+            SorteoDomain(
+                id = d.toLong(),
+                loteria = Jurisdiccion.PROVINCIA,
+                fechaIso = safe.toString(),
+                turno = TurnoSorteo.NOCTURNA,
+                numeros = sample20(1500 + d * 17),
+                estado = EstadoVerificacion.VERIFICADO
+            )
+        }
+        val res = StatisticalEngine(cal).analyze(
+            allDraws = draws,
+            jurisdiccion = Jurisdiccion.PROVINCIA,
+            ventana = VentanaAnalisis.TODO,
+            topCount = 5,
+            estrategia = EstrategiaSeleccion.SOLO_CABEZA,
+            referenceDate = LocalDate.of(2026, 12, 1)
+        )
+        assertTrue(res.cabezaEvaluados > 0)
+        assertTrue(res.ultimosCabeza.isNotEmpty())
+        assertEquals(EstrategiaSeleccion.SOLO_CABEZA, res.estrategia)
+
+        // 2. Quiniela Plus genera sistemas de 3 y 4 boletas SIN repetir números + backtest 3 modalidades
+        val plusDraws = (1..90).map { d ->
+            val dt = LocalDate.of(2026, 8, 1).plusDays(d.toLong())
+            val nums4 = (0 until 20).map { k -> ((d * 137 + k * 53) % 10000).toString().padStart(4, '0') }
+            PlusSorteo(
+                fechaIso = dt.toString(),
+                numerosPlus = nums4.map { it.takeLast(2) },
+                numerosCompletos4 = nums4,
+                origen = "TestV6"
+            )
+        }
+        val pa = QuinielaPlusAnalyticsEngine.analyze(
+            allDrawsDesc = plusDraws.reversed(),
+            ventana = VentanaPlus.TOTAL,
+            estrategia = PlusEstrategia.EQUILIBRADA
+        )
+        assertTrue(pa.backtest.tiene4Digitos)
+        assertEquals(5, pa.backtest.distribucionAciertos.size)
+        assertTrue(pa.backtest.ultimosVerificados.isNotEmpty())
+        assertEquals(2, pa.sistemasRueda.size)
+        val w3 = pa.sistemasRueda[0]
+        assertEquals(3, w3.cantidadBoletas)
+        assertEquals(24, w3.numerosUnicos)
+        assertEquals(24, w3.boletas.flatten().distinct().size)
+        val w4 = pa.sistemasRueda[1]
+        assertEquals(4, w4.cantidadBoletas)
+        assertEquals(32, w4.numerosUnicos)
+        assertEquals(32, w4.boletas.flatten().distinct().size)
+    }
 }
 
 private class FakeSorteoDao : SorteoDao {

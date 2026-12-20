@@ -53,16 +53,51 @@ data class PlusAuditoriaBoleta(
     val resumenCorto: String
 )
 
+data class PlusHistorialVerificacion(
+    val fechaIso: String,
+    val cabezaReal: String,
+    val pronostico: List<String>,
+    val aciertosPlus: Int,
+    val aciertosSuper: Int = 0,
+    val aciertosChance: Int = 0,
+    val mejorModalidad: String = "Plus",
+    val mejorAciertos: Int = aciertosPlus,
+    val acertoCabeza: Boolean = false,
+    val numerosAcertados: List<String> = emptyList()
+)
+
+data class PlusSistemaRueda(
+    val cantidadBoletas: Int,
+    val numerosUnicos: Int,
+    val boletas: List<List<String>>,
+    val coberturaAprox: Int,
+    val pct3Plus: Double,
+    val pct4Plus: Double,
+    val pct5Plus: Double,
+    val pct4Plus3Mod: Double,
+    val pctCabeza: Double,
+    val resumen: String
+)
+
 data class PlusBacktestResumen(
     val sorteosEvaluados: Int = 0,
     val promedioAciertos: Double = 0.0,
     val pctAlMenos1: Double = 0.0,
     val pctAlMenos2: Double = 0.0,
     val pctAlMenos3: Double = 0.0,
+    val pctAlMenos4: Double = 0.0,
+    val pctAlMenos5: Double = 0.0,
+    val pctCabeza: Double = 0.0,
+    val pctMejor3AlMenos3: Double = 0.0,
+    val pctMejor3AlMenos4: Double = 0.0,
+    val pctMejor3AlMenos5: Double = 0.0,
     val pctAproximacion1: Double = 0.0,
     val coberturaAproxPromedio: Double = 0.0,
     val terminacionesUnicasPromedio: Double = 0.0,
-    val decenasUnicasPromedio: Double = 0.0
+    val decenasUnicasPromedio: Double = 0.0,
+    val tiene4Digitos: Boolean = false,
+    val distribucionAciertos: List<Int> = emptyList(),
+    val ultimosVerificados: List<PlusHistorialVerificacion> = emptyList()
 )
 
 /**
@@ -241,7 +276,8 @@ data class PlusResultadoAnalisis(
     val combinacionesSugeridas: List<PlusCombinacionSugerida>,
     val pesosAplicados: PlusPesosMotor,
     val estrategia: PlusEstrategia = PlusEstrategia.EQUILIBRADA,
-    val backtest: PlusBacktestResumen = PlusBacktestResumen()
+    val backtest: PlusBacktestResumen = PlusBacktestResumen(),
+    val sistemasRueda: List<PlusSistemaRueda> = emptyList()
 )
 
 /**

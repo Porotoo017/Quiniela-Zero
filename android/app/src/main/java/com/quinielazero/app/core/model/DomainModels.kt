@@ -56,11 +56,20 @@ enum class VentanaAnalisis(val label: String, val dias: Int?) {
 }
 
 enum class EstrategiaSeleccion(val label: String, val resumen: String) {
+    SOLO_CABEZA("Solo Cabeza", "Foco 100% en el 1° premio"),
     EQUILIBRADO("Equilibrado", "Pulso reciente + atraso suave"),
     EN_RACHA("En racha", "Prioriza salidas recientes"),
     ATRASADOS("Atrasados", "Mayor tiempo sin salir"),
     COBERTURA_APROX("Cobertura ±1", "Máxima separación en el tablero")
 }
+
+data class CabezaCheckItem(
+    val fechaIso: String,
+    val turnoLabel: String,
+    val cabezaReal: String,
+    val pronostico: List<String>,
+    val acertoCabeza: Boolean
+)
 
 enum class ThemeMode(val label: String) {
     AUTO("Automático"),
@@ -141,7 +150,10 @@ data class ResultadoEstadistico(
     val coberturaAprox: Int = 0,
     val efectividadCabezaPct: Double = 0.0,
     val azarTeoricoEn20Pct: Double = 64.2,
-    val azarTeoricoCabezaPct: Double = 5.0
+    val azarTeoricoCabezaPct: Double = 5.0,
+    val cabezaAciertos: Int = 0,
+    val cabezaEvaluados: Int = 0,
+    val ultimosCabeza: List<CabezaCheckItem> = emptyList()
 )
 
 data class BoletaJugada(
@@ -191,5 +203,5 @@ data class ConfiguracionApp(
     val topCount: Int = 5,
     val includeCrossJurisdiction: Boolean = true,
     val turnoFiltro: TurnoSorteo? = null,
-    val estrategia: EstrategiaSeleccion = EstrategiaSeleccion.EQUILIBRADO
+    val estrategia: EstrategiaSeleccion = EstrategiaSeleccion.SOLO_CABEZA
 )

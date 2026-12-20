@@ -110,6 +110,11 @@ object QuinielaPlusAnalyticsEngine {
             chronological = chronological,
             estrategia = estrategia
         )
+        val ruedas = buildSistemasRueda(
+            ranking = ranking,
+            chronological = chronological,
+            estrategia = estrategia
+        )
 
         val calientes = ranking.sortedWith(
             compareByDescending<PlusNumeroStats> { it.frecuenciaAbsoluta }
@@ -153,7 +158,8 @@ object QuinielaPlusAnalyticsEngine {
             combinacionesSugeridas = combinations,
             pesosAplicados = normalizedWeights,
             estrategia = estrategia,
-            backtest = backtest
+            backtest = backtest,
+            sistemasRueda = ruedas
         )
     }
 
@@ -823,16 +829,166 @@ object QuinielaPlusAnalyticsEngine {
         return chosen.sorted()
     }
 
+    private fun selectDisjointWheel(rankedInts: List<Int>, numBoletas: Int): List<List<Int>> {
+        val usedGlobal = BooleanArray(100)
+        val tickets = ArrayList<List<Int>>(numBoletas)
+        for (b in 0 until numBoletas) {
+            val chosen = ArrayList<Int>(8)
+            val ue = BooleanArray(10)
+            val ud = BooleanArray(10)
+            for (v in rankedInts) {
+                if (chosen.size == 8) break
+                if (usedGlobal[v] || ue[v % 10] || ud[v / 10]) continue
+                if (chosen.any { circDist(v, it) < 3 }) continue
+                chosen.add(v); ue[v % 10] = true; ud[v / 10] = true
+            }
+            if (chosen.size < 8) {
+                for (v in rankedInts) {
+                    if (chosen.size == 8) break
+                    if (usedGlobal[v] || v in chosen || ue[v % 10]) continue
+                    if (chosen.any { circDist(v, it) < 2 }) continue
+                    chosen.add(v); ue[v % 10] = true
+                }
+            }
+            if (chosen.size < 8) {
+                for (v in rankedInts) {
+                    if (chosen.size == 8) break
+                    if (usedGlobal[v] || v in chosen) continue
+                    chosen.add(v)
+                }
+            }
+            for (v in chosen) usedGlobal[v] = true
+            tickets.add(chosen.sorted())
+        }
+        return tickets
+    }
+
+    private fun buildSistemasRueda(
+        ranking: List<PlusNumeroStats>,
+        chronological: List<PlusSorteo>,
+        estrategia: PlusEstrategia
+    ): List<PlusSistemaRueda> {
+        if (ranking.size < 32) return emptyList()
+        val rankedInts = ranking.mapNotNull { it.numero.toIntOrNull() }
+        val result = ArrayList<PlusSistemaRueda>(2)
+        val n = chronological.size
+        val evalStart = if (n >= 80) 40 else n // backtest only if enough history
+
+        val plusArr = chronological.map { d -> d.numerosPlus.mapNotNull { it.toIntOrNull()?.takeIf { v -> v in 0..99 } }.toIntArray() }
+        val supArr = chronological.map { d ->
+            if (d.numerosCompletos4.size == 20) d.numerosCompletos4.mapNotNull { it.take(2).toIntOrNull()?.takeIf { v -> v in 0..99 } }.toIntArray() else IntArray(0)
+        }
+        val chnArr = chronological.map { d ->
+            if (d.numerosCompletos4.size == 20) d.numerosCompletos4.mapNotNull { it.substring(1, 3).toIntOrNull()?.takeIf { v -> v in 0..99 } }.toIntArray() else IntArray(0)
+        }
+        val cabArr = chronological.map { d -> d.numerosPlus.firstOrNull()?.toIntOrNull() ?: -1 }
+
+        for (nb in listOf(3, 4)) {
+            val wheelInts = selectDisjointWheel(rankedInts, nb)
+            val allNums = wheelInts.flatten()
+            val cov = approxCov(allNums)
+            var ge3 = 0; var ge4 = 0; var ge5 = 0; var ge4m3 = 0; var cabH = 0; var evalN = 0
+            if (evalStart < n) {
+                val ewmaS = DoubleArray(100)
+                val ewmaL = DoubleArray(100)
+                val lastSeen = IntArray(100) { -1 }
+                val decayS = kotlin.math.exp(if (estrategia == PlusEstrategia.EN_RACHA) -0.05 else -0.04)
+                val decayL = kotlin.math.exp(-0.01)
+                val mPlus = BooleanArray(100); val mSup = BooleanArray(100); val mChn = BooleanArray(100)
+
+                for (idx in 0 until n) {
+                    if (idx >= evalStart) {
+                        var maxS = 1e-6; var maxL = 1e-6
+                        for (v in 0..99) {
+                            if (ewmaS[v] > maxS) maxS = ewmaS[v]
+                            if (ewmaL[v] > maxL) maxL = ewmaL[v]
+                        }
+                        val sc = DoubleArray(100) { v ->
+                            val ns = ewmaS[v] / maxS
+                            val nl = ewmaL[v] / maxL
+                            val g = if (lastSeen[v] >= 0) (idx - 1) - lastSeen[v] else idx
+                            val sg = min(1.0, g / 12.0)
+                            when (estrategia) {
+                                PlusEstrategia.EN_RACHA -> 0.70 * ns + 0.30 * nl
+                                PlusEstrategia.ATRASADOS -> 0.75 * sg + 0.25 * nl
+                                PlusEstrategia.COBERTURA_MAX -> 0.40 * ns + 0.30 * nl + 0.30 * sg
+                                PlusEstrategia.EQUILIBRADA -> 0.45 * ns + 0.30 * nl + 0.25 * sg
+                            }
+                        }
+                        val rnk = (0..99).sortedWith(compareByDescending<Int> { sc[it] }.thenBy { it })
+                        val wTick = selectDisjointWheel(rnk, nb)
+                        mPlus.fill(false); for (a in plusArr[idx]) mPlus[a] = true
+                        val has4 = supArr[idx].isNotEmpty()
+                        if (has4) {
+                            mSup.fill(false); for (a in supArr[idx]) mSup[a] = true
+                            mChn.fill(false); for (a in chnArr[idx]) mChn[a] = true
+                        }
+                        var bestP = 0; var best3 = 0; var hitCab = false
+                        for (t in wTick) {
+                            var hp = 0; var hs = 0; var hc = 0
+                            for (p in t) {
+                                if (p == cabArr[idx]) hitCab = true
+                                if (mPlus[p]) hp++
+                                if (has4) {
+                                    if (mSup[p]) hs++
+                                    if (mChn[p]) hc++
+                                }
+                            }
+                            if (hp > bestP) bestP = hp
+                            val bm = max(hp, max(hs, hc))
+                            if (bm > best3) best3 = bm
+                        }
+                        if (bestP >= 3) ge3++
+                        if (bestP >= 4) ge4++
+                        if (bestP >= 5) ge5++
+                        if (best3 >= 4) ge4m3++
+                        if (hitCab) cabH++
+                        evalN++
+                    }
+                    for (v in 0..99) { ewmaS[v] *= decayS; ewmaL[v] *= decayL }
+                    for (pos in plusArr[idx].indices) {
+                        val v = plusArr[idx][pos]
+                        val pw = if (pos == 0) 1.35 else if (pos < 5) 1.15 else 1.0
+                        ewmaS[v] += pw; ewmaL[v] += pw; lastSeen[v] = idx
+                    }
+                }
+            }
+            val de = evalN.coerceAtLeast(1).toDouble()
+            result.add(
+                PlusSistemaRueda(
+                    cantidadBoletas = nb,
+                    numerosUnicos = allNums.distinct().size,
+                    boletas = wheelInts.map { t -> t.map { fmt2(it) } },
+                    coberturaAprox = cov,
+                    pct3Plus = if (evalN > 0) (ge3 * 100.0) / de else 0.0,
+                    pct4Plus = if (evalN > 0) (ge4 * 100.0) / de else 0.0,
+                    pct5Plus = if (evalN > 0) (ge5 * 100.0) / de else 0.0,
+                    pct4Plus3Mod = if (evalN > 0) (ge4m3 * 100.0) / de else 0.0,
+                    pctCabeza = if (evalN > 0) (cabH * 100.0) / de else 0.0,
+                    resumen = "$nb boletas sin repetir (${allNums.distinct().size} números · Zona ±1: $cov/100)"
+                )
+            )
+        }
+        return result
+    }
+
     private fun runFastBacktest(
         chronological: List<PlusSorteo>,
         estrategia: PlusEstrategia
     ): PlusBacktestResumen {
         val n = chronological.size
-        if (n < 50) return PlusBacktestResumen()
+        if (n < 45) return PlusBacktestResumen()
         val parsed = chronological.map { draw ->
             draw.numerosPlus.mapNotNull { it.toIntOrNull()?.takeIf { v -> v in 0..99 } }.toIntArray()
         }
-        val evalCount = min(140, n - 35)
+        val supParsed = chronological.map { draw ->
+            if (draw.numerosCompletos4.size == 20) draw.numerosCompletos4.mapNotNull { it.take(2).toIntOrNull()?.takeIf { v -> v in 0..99 } }.toIntArray() else IntArray(0)
+        }
+        val chnParsed = chronological.map { draw ->
+            if (draw.numerosCompletos4.size == 20) draw.numerosCompletos4.mapNotNull { it.substring(1, 3).toIntOrNull()?.takeIf { v -> v in 0..99 } }.toIntArray() else IntArray(0)
+        }
+        val has4Any = supParsed.any { it.isNotEmpty() }
+        val evalCount = min(495, n - 35)
         val startIdx = n - evalCount
         val ewmaS = DoubleArray(100)
         val ewmaL = DoubleArray(100)
@@ -841,14 +997,14 @@ object QuinielaPlusAnalyticsEngine {
         val decayL = kotlin.math.exp(-0.01)
 
         var sumHits = 0
-        var ge1 = 0
-        var ge2 = 0
-        var ge3 = 0
-        var approxAny = 0
-        var covSum = 0
-        var termSum = 0
-        var decSum = 0
+        var ge1 = 0; var ge2 = 0; var ge3 = 0; var ge4 = 0; var ge5 = 0; var cabHit = 0
+        var m3Ge3 = 0; var m3Ge4 = 0; var m3Ge5 = 0; var m3Eval = 0
+        var approxAny = 0; var covSum = 0; var termSum = 0; var decSum = 0
+        val dist = IntArray(5) // 0, 1, 2, 3, 4+
         val actualMask = BooleanArray(100)
+        val supMask = BooleanArray(100)
+        val chnMask = BooleanArray(100)
+        val verifiedLog = ArrayList<PlusHistorialVerificacion>(16)
 
         for (idx in 0 until n) {
             if (idx >= startIdx) {
@@ -879,20 +1035,68 @@ object QuinielaPlusAnalyticsEngine {
 
                 actualMask.fill(false)
                 for (a in parsed[idx]) actualMask[a] = true
-                var h = 0
-                var ap = false
+                val has4 = supParsed[idx].isNotEmpty()
+                if (has4) {
+                    supMask.fill(false); for (a in supParsed[idx]) supMask[a] = true
+                    chnMask.fill(false); for (a in chnParsed[idx]) chnMask[a] = true
+                }
+                val cabReal = parsed[idx].firstOrNull() ?: -1
+                var h = 0; var hSup = 0; var hChn = 0; var ap = false; var hCab = false
+                val hitNums = ArrayList<String>(8)
                 for (p in pick) {
-                    if (actualMask[p]) h++
+                    if (p == cabReal) hCab = true
+                    if (actualMask[p]) { h++; hitNums.add(fmt2(p)) }
+                    if (has4) {
+                        if (supMask[p]) hSup++
+                        if (chnMask[p]) hChn++
+                    }
                     if (!ap && (actualMask[(p + 99) % 100] || actualMask[p] || actualMask[(p + 1) % 100])) ap = true
                 }
                 sumHits += h
+                dist[min(4, h)]++
                 if (h >= 1) ge1++
                 if (h >= 2) ge2++
                 if (h >= 3) ge3++
+                if (h >= 4) ge4++
+                if (h >= 5) ge5++
+                if (hCab) cabHit++
+                if (has4) {
+                    val best3 = max(h, max(hSup, hChn))
+                    if (best3 >= 3) m3Ge3++
+                    if (best3 >= 4) m3Ge4++
+                    if (best3 >= 5) m3Ge5++
+                    m3Eval++
+                }
                 if (ap) approxAny++
                 covSum += approxCov(pick)
                 termSum += pick.map { it % 10 }.distinct().size
                 decSum += pick.map { it / 10 }.distinct().size
+
+                if (idx >= n - 12) {
+                    val bestMod: String
+                    val bestHits: Int
+                    if (has4 && hSup >= h && hSup >= hChn) {
+                        bestMod = "Súper"; bestHits = hSup
+                    } else if (has4 && hChn >= h && hChn >= hSup) {
+                        bestMod = "Chance"; bestHits = hChn
+                    } else {
+                        bestMod = "Plus"; bestHits = h
+                    }
+                    verifiedLog.add(
+                        PlusHistorialVerificacion(
+                            fechaIso = chronological[idx].fechaIso,
+                            cabezaReal = if (cabReal in 0..99) fmt2(cabReal) else "--",
+                            pronostico = pick.map { fmt2(it) },
+                            aciertosPlus = h,
+                            aciertosSuper = hSup,
+                            aciertosChance = hChn,
+                            mejorModalidad = bestMod,
+                            mejorAciertos = bestHits,
+                            acertoCabeza = hCab,
+                            numerosAcertados = hitNums
+                        )
+                    )
+                }
             }
             for (v in 0..99) {
                 ewmaS[v] *= decayS
@@ -908,16 +1112,26 @@ object QuinielaPlusAnalyticsEngine {
             }
         }
         val dEval = evalCount.toDouble()
+        val dm3 = m3Eval.coerceAtLeast(1).toDouble()
         return PlusBacktestResumen(
             sorteosEvaluados = evalCount,
             promedioAciertos = sumHits / dEval,
             pctAlMenos1 = (ge1 * 100.0) / dEval,
             pctAlMenos2 = (ge2 * 100.0) / dEval,
             pctAlMenos3 = (ge3 * 100.0) / dEval,
+            pctAlMenos4 = (ge4 * 100.0) / dEval,
+            pctAlMenos5 = (ge5 * 100.0) / dEval,
+            pctCabeza = (cabHit * 100.0) / dEval,
+            pctMejor3AlMenos3 = if (m3Eval > 0) (m3Ge3 * 100.0) / dm3 else 0.0,
+            pctMejor3AlMenos4 = if (m3Eval > 0) (m3Ge4 * 100.0) / dm3 else 0.0,
+            pctMejor3AlMenos5 = if (m3Eval > 0) (m3Ge5 * 100.0) / dm3 else 0.0,
             pctAproximacion1 = (approxAny * 100.0) / dEval,
             coberturaAproxPromedio = covSum / dEval,
             terminacionesUnicasPromedio = termSum / dEval,
-            decenasUnicasPromedio = decSum / dEval
+            decenasUnicasPromedio = decSum / dEval,
+            tiene4Digitos = has4Any,
+            distribucionAciertos = dist.toList(),
+            ultimosVerificados = verifiedLog.asReversed()
         )
     }
 

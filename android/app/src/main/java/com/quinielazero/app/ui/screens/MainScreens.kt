@@ -143,6 +143,7 @@ import com.quinielazero.app.ui.theme.EmeraldNeon
 import com.quinielazero.app.ui.theme.GoldBright
 import com.quinielazero.app.ui.theme.HotCoral
 import com.quinielazero.app.ui.theme.IvoryBg
+import com.quinielazero.app.ui.theme.NumericCellStyle
 import com.quinielazero.app.ui.theme.NumericDisplayStyle
 import com.quinielazero.app.ui.theme.ObsidianBg
 import com.quinielazero.app.ui.theme.PendingAmber
@@ -807,6 +808,16 @@ fun EstimacionesScreen(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
+                        if (est.cabezaEvaluados > 0) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "A la cabeza (últ. ${est.cabezaEvaluados}): ${est.cabezaAciertos}/${est.cabezaEvaluados} (${String.format(Locale.US, "%.1f%%", est.efectividadCabezaPct)} vs ${String.format(Locale.US, "%.1f%%", est.azarTeoricoCabezaPct)} azar)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (est.cabezaAciertos > 0) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
 
                         Spacer(Modifier.height(12.dp))
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
@@ -895,6 +906,90 @@ fun EstimacionesScreen(
                                 modifier = Modifier.weight(1f).heightIn(min = 44.dp)
                             ) {
                                 Text("Enviar a Plus", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Control real draw-by-draw: ¿acertó LA CABEZA (1° premio)? (No los 20!)
+            if (est.ultimosCabeza.isNotEmpty()) {
+                item {
+                    GlassCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Control real · A la Cabeza",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    "Solo 1° premio · pronóstico hecho antes de cada sorteo",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                "${est.cabezaAciertos}/${est.cabezaEvaluados}",
+                                style = NumericDisplayStyle,
+                                fontSize = 18.sp,
+                                color = if (est.cabezaAciertos > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            est.ultimosCabeza.take(10).forEach { chk ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (chk.acertoCabeza) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (chk.acertoCabeza) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                            RoundedCornerShape(10.dp)
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "${chk.fechaIso.takeLast(5)} · ${chk.turnoLabel}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            "Jugados: ${chk.pronostico.joinToString(" ")}",
+                                            style = NumericCellStyle,
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            "Salió ${chk.cabezaReal}",
+                                            style = NumericCellStyle,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (chk.acertoCabeza) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            if (chk.acertoCabeza) "✓ CABEZA" else "No acertó",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (chk.acertoCabeza) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

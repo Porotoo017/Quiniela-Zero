@@ -1344,41 +1344,246 @@ private fun AnalisisPredictivoPlusSection(
             }
         }
 
-        // Rendimiento real fuera de muestra (backtest sobre Nocturna Provincia)
+        // Rendimiento real completo (1 boleta: Plus solo vs 3 modalidades + distribución 0..4+)
         if (analisis.backtest.sorteosEvaluados > 0) {
             item {
                 val bt = analisis.backtest
-                GlassCard {
+                GlassCard(highlightBorder = true) {
                     Text(
-                        "Prueba real · Últimos ${bt.sorteosEvaluados} sorteos Plus",
+                        "Puntería real · ${bt.sorteosEvaluados} sorteos Plus",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        "${analisis.estrategia.resumen} · azar teórico: 1,46/8 (80,0% con 1+)",
+                        "1 boleta (8 núm.) · azar teórico: 4+ = 4,1% · 5+ = 0,69% · 3 mod. 4+ = 11,9%",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(10.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         PlusStatMiniBox(
-                            label = "Promedio",
-                            value = "${String.format(Locale.US, "%.2f", bt.promedioAciertos)}/8",
+                            label = "Cabeza",
+                            value = "${String.format(Locale.US, "%.1f", bt.pctCabeza)}%",
                             valueColor = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.weight(1f)
                         )
                         PlusStatMiniBox(
-                            label = "1+ acierto",
-                            value = "${String.format(Locale.US, "%.1f", bt.pctAlMenos1)}%",
-                            valueColor = EmeraldNeon,
+                            label = "3+ ac.",
+                            value = "${String.format(Locale.US, "%.1f", bt.pctAlMenos3)}%",
+                            valueColor = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
                         PlusStatMiniBox(
-                            label = "Zona ±1",
-                            value = "${String.format(Locale.US, "%.0f", bt.coberturaAproxPromedio)}/100",
+                            label = "4+ (Plus)",
+                            value = "${String.format(Locale.US, "%.1f", bt.pctAlMenos4)}%",
                             valueColor = EmeraldNeon,
                             modifier = Modifier.weight(1f)
                         )
+                        if (bt.tiene4Digitos) {
+                            PlusStatMiniBox(
+                                label = "4+ (3 mod.)",
+                                value = "${String.format(Locale.US, "%.1f", bt.pctMejor3AlMenos4)}%",
+                                valueColor = EmeraldNeon,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    if (bt.distribucionAciertos.size == 5) {
+                        Spacer(Modifier.height(10.dp))
+                        val totalD = bt.distribucionAciertos.sum().coerceAtLeast(1).toFloat()
+                        val labels = listOf("0 ac.", "1 ac.", "2 ac.", "3 ac.", "4+ ac.")
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            bt.distribucionAciertos.forEachIndexed { idx, cnt ->
+                                val frac = cnt / totalD
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        labels[idx],
+                                        style = NumericCellStyle,
+                                        color = if (idx >= 4) EmeraldNeon else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.width(46.dp)
+                                    )
+                                    LinearProgressIndicator(
+                                        progress = { frac.coerceIn(0f, 1f) },
+                                        modifier = Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(4.dp)),
+                                        color = if (idx >= 4) EmeraldNeon else MaterialTheme.colorScheme.secondary,
+                                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                                    )
+                                    Text(
+                                        "${cnt} (${String.format(Locale.US, "%.1f", frac * 100)}%)",
+                                        style = NumericCellStyle,
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.width(74.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Sistema de cobertura sin repetir (3 o 4 boletas = 24 o 32 números únicos!)
+        if (analisis.sistemasRueda.isNotEmpty()) {
+            item {
+                var selectedWheelIdx by remember { mutableStateOf(0) }
+                val wheel = analisis.sistemasRueda.getOrElse(selectedWheelIdx) { analisis.sistemasRueda.first() }
+                GlassCard(highlightBorder = true) {
+                    Text(
+                        "Sistema para buscar 4+ aciertos",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "Boletas sin repetir números: multiplica cobertura real (y costo).",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        analisis.sistemasRueda.forEachIndexed { idx, w ->
+                            FilterChip(
+                                selected = selectedWheelIdx == idx,
+                                onClick = { selectedWheelIdx = idx },
+                                label = { Text("${w.cantidadBoletas} boletas (${w.numerosUnicos} núm.)") },
+                                colors = plusChipColors()
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PlusStatMiniBox(
+                            label = "Cabeza",
+                            value = "${String.format(Locale.US, "%.1f", wheel.pctCabeza)}%",
+                            valueColor = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        PlusStatMiniBox(
+                            label = "4+ (Plus)",
+                            value = "${String.format(Locale.US, "%.1f", wheel.pct4Plus)}%",
+                            valueColor = EmeraldNeon,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (wheel.pct4Plus3Mod > 0.0) {
+                            PlusStatMiniBox(
+                                label = "4+ (3 mod.)",
+                                value = "${String.format(Locale.US, "%.1f", wheel.pct4Plus3Mod)}%",
+                                valueColor = EmeraldNeon,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        wheel.boletas.forEachIndexed { bIdx, nums ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f))
+                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.50f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Boleta #${bIdx + 1}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+                                    Text(nums.joinToString(" · "), style = NumericCellStyle, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                }
+                                TextButton(onClick = {
+                                    viewModel.cargarCombinacionEnControl(nums)
+                                    onGoToControl()
+                                }) {
+                                    Text("Cargar", color = EmeraldNeon, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    TextButton(
+                        onClick = {
+                            val txtAll = wheel.boletas.mapIndexed { i, n -> "B${i + 1}: ${n.joinToString(" - ")}" }.joinToString("\n")
+                            clipboard.setText(AnnotatedString(txtAll))
+                        },
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text("Copiar todas (${wheel.cantidadBoletas})", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // Control real sorteo por sorteo (últimos 12 sorteos Nocturna Provincia)
+        if (analisis.backtest.ultimosVerificados.isNotEmpty()) {
+            item {
+                GlassCard {
+                    Text(
+                        "Control real · Últimos ${analisis.backtest.ultimosVerificados.size} sorteos Plus",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "Evaluados antes de cada sorteo (sin trampa ni datos futuros).",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        analisis.backtest.ultimosVerificados.forEach { v ->
+                            val highlight = v.acertoCabeza || v.mejorAciertos >= 4
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (highlight) EmeraldNeon.copy(alpha = 0.13f)
+                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (highlight) EmeraldNeon.copy(alpha = 0.6f)
+                                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "${v.fechaIso.takeLast(5)} · Cab. ${v.cabezaReal}" + if (v.acertoCabeza) " · ✓ CABEZA" else "",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (v.acertoCabeza) EmeraldNeon else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        if (v.numerosAcertados.isNotEmpty()) "Acertados: ${v.numerosAcertados.joinToString(" ")}" else "Sin aciertos en Plus",
+                                        style = NumericCellStyle,
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        "Plus ${v.aciertosPlus}/8",
+                                        style = NumericCellStyle,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (v.aciertosPlus >= 4) EmeraldNeon else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (analisis.backtest.tiene4Digitos && v.mejorAciertos > v.aciertosPlus) {
+                                        Text(
+                                            "${v.mejorModalidad} ${v.mejorAciertos}/8",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1483,7 +1688,7 @@ private fun AnalisisPredictivoPlusSection(
                     ) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                         Text(
-                            "Nota transparente: en Nocturna Provincia (595 sorteos reales), la correlación entre mitades es cercana a cero (r = -0,12, Chi² = 89,6). No hay magia ni patrones ocultos: la ventaja real de v5.0 es cubrir 24/100 zonas ±1 sin choques y 8/8 terminaciones y decenas distintas.",
+                            "Nota transparente: en Nocturna Provincia (595 sorteos reales), la correlación entre mitades es cercana a cero (r = -0,12, Chi² = 89,6). No hay magia ni patrones ocultos: matemáticamente, con 1 boleta de 8 números la probabilidad real es 4+ = 4,1%, 5+ = 0,69% y 8/8 = 1 en 827.281. Ningún algoritmo garantiza mínimo 4 aciertos; la ventaja real de v6.0 es cubrir 24/100 zonas ±1, usar 3/4 boletas sin repetir y medir cada sorteo con total honestidad.",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
