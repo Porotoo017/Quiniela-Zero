@@ -787,7 +787,7 @@ object QuinielaPlusAnalyticsEngine {
     }
 
     private fun selectOptimalEight(rankedInts: List<Int>, startAnchor: Int = 0): List<Int> {
-        val pool = rankedInts.take(min(60, rankedInts.size))
+        val pool = rankedInts
         if (pool.size < 8) return rankedInts.take(8).sorted()
         val chosen = ArrayList<Int>(8)
         val usedEnd = BooleanArray(10)
