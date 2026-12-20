@@ -120,6 +120,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.quinielazero.app.R
+import com.quinielazero.app.core.model.EstrategiaSeleccion
 import com.quinielazero.app.core.model.Jurisdiccion
 import com.quinielazero.app.core.model.NumeroConStats
 import com.quinielazero.app.core.model.ThemeMode
