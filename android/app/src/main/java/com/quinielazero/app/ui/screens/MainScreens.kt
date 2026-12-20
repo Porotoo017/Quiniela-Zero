@@ -113,6 +113,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -687,6 +688,43 @@ fun EstimacionesScreen(
                         )
                     }
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    EstrategiaSeleccion.entries.forEach { strat ->
+                        FilterChip(
+                            selected = state.config.estrategia == strat,
+                            onClick = { viewModel.updateConfig { it.copy(estrategia = strat) } },
+                            label = { Text(strat.label, maxLines = 1) },
+                            colors = appChipColors(),
+                            modifier = Modifier.heightIn(min = 38.dp)
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = state.config.turnoFiltro == null,
+                        onClick = { viewModel.updateConfig { it.copy(turnoFiltro = null) } },
+                        label = { Text("Todos turnos", maxLines = 1) },
+                        colors = appChipColors(),
+                        modifier = Modifier.heightIn(min = 38.dp)
+                    )
+                    TurnoSorteo.entries.forEach { t ->
+                        FilterChip(
+                            selected = state.config.turnoFiltro == t,
+                            onClick = { viewModel.updateConfig { it.copy(turnoFiltro = t) } },
+                            label = { Text(t.label, maxLines = 1) },
+                            colors = appChipColors(),
+                            modifier = Modifier.heightIn(min = 38.dp)
+                        )
+                    }
+                }
             }
         }
 
@@ -727,7 +765,7 @@ fun EstimacionesScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Terminaciones y decenas distintas · ${est.totalSorteos} sorteos",
+                                text = "${est.estrategia.label} · ${est.turnoFiltro?.label ?: "Todos los turnos"} · ${est.totalSorteos} sorteos",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -753,7 +791,23 @@ fun EstimacionesScreen(
                             }
                         }
 
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Cobertura ±1: ${est.coberturaAprox}/100 · ${est.terminacionesUnicas}/${est.candidatos.size} term. · ${est.decenasUnicas}/${est.candidatos.size} dec.",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+
+                        Spacer(Modifier.height(12.dp))
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
                         Spacer(Modifier.height(6.dp))
 
@@ -1004,18 +1058,23 @@ fun EstimacionesScreen(
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Acierto en 20 premios", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(String.format(Locale.US, "%.1f%%", est.efectividadWalkForwardPct), style = NumericDisplayStyle, fontSize = 18.sp, color = MaterialTheme.colorScheme.secondary)
-                                    Text("Azar teórico: 64,2%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("En 20 premios", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(String.format(Locale.US, "%.1f%%", est.efectividadWalkForwardPct), style = NumericDisplayStyle, fontSize = 18.sp, color = MaterialTheme.colorScheme.primary)
+                                    Text("Azar: ${String.format(Locale.US, "%.1f%%", est.azarTeoricoEn20Pct)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("A la cabeza", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(String.format(Locale.US, "%.1f%%", est.efectividadCabezaPct), style = NumericDisplayStyle, fontSize = 18.sp, color = MaterialTheme.colorScheme.secondary)
+                                    Text("Azar: ${String.format(Locale.US, "%.1f%%", est.azarTeoricoCabezaPct)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("Uniformidad", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(String.format(Locale.US, "%.2f bits", est.entropiaShannonBits), style = NumericDisplayStyle, fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurface)
-                                    Text("Chi² term.: ${String.format(Locale.US, "%.1f", est.chiCuadradoTerminaciones)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(String.format(Locale.US, "%.2f b", est.entropiaShannonBits), style = NumericDisplayStyle, fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("Chi²: ${String.format(Locale.US, "%.1f", est.chiCuadradoTerminaciones)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             Text(
-                                text = "Nota transparente: los sorteos oficiales de Quiniela son estadísticamente independientes. El motor limpia ruido y diversifica terminaciones y decenas para cubrir mejor el tablero sin prometer resultados imposibles.",
+                                text = "Nota transparente: en 7.475 sorteos reales la correlación entre años es casi nula (r ≈ -0,05). Ningún sistema predice sorteos independientes; el motor quita ruido, permite filtrar por turno y maximiza la cobertura ±1 sin choques.",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1310,7 +1369,7 @@ fun SignificadosScreen(
                         activeItem = null
                         onNavigateToTab(AppTab.PLUS)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldBright, contentColor = Color(0xFF141100))
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color(0xFF04140D))
                 ) {
                     Text("Sumar a Q. Plus")
                 }
@@ -1417,7 +1476,7 @@ fun MisJugadasScreen(
                         viewModel.addTicket(jur, turno, numsInput, montoInput.toDoubleOrNull() ?: 0.0)
                         numsInput = ""
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldBright, contentColor = Color(0xFF141100)),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color(0xFF04140D)),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) {
                     Text("Guardar boleta cifrada")
@@ -1591,7 +1650,7 @@ fun FuentesYAjustesScreen(
                 if (!hasNotifPerm) {
                     Button(
                         onClick = onRequestNotificationPermission,
-                        colors = ButtonDefaults.buttonColors(containerColor = GoldBright, contentColor = Color(0xFF141100)),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color(0xFF04140D)),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
                         Text("Habilitar permisos de notificación")

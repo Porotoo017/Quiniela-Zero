@@ -4,6 +4,7 @@ import com.quinielazero.app.core.analytics.StatisticalEngine
 import com.quinielazero.app.core.calendar.SorteoCalendarProvider
 import com.quinielazero.app.core.model.BoletaJugada
 import com.quinielazero.app.core.model.EstadoVerificacion
+import com.quinielazero.app.core.model.EstrategiaSeleccion
 import com.quinielazero.app.core.model.Jurisdiccion
 import com.quinielazero.app.core.model.QuinielaMeanings
 import com.quinielazero.app.core.model.SorteoDomain
@@ -15,6 +16,7 @@ import com.quinielazero.app.core.network.ParsedDrawCandidate
 import com.quinielazero.app.core.plus.EstadoJugada
 import com.quinielazero.app.core.plus.ModalidadPlus
 import com.quinielazero.app.core.plus.PlusCsvImportResult
+import com.quinielazero.app.core.plus.PlusEstrategia
 import com.quinielazero.app.core.plus.PlusJugada
 import com.quinielazero.app.core.plus.PlusPesosMotor
 import com.quinielazero.app.core.plus.PlusReglasPremios
@@ -425,6 +427,68 @@ class QuinielaZeroTests {
         assertEquals(EstadoVerificacion.VERIFICADO, consolidated[0].estado)
         assertEquals("2026-11-28", consolidated[0].fechaIso)
         assertEquals(TurnoSorteo.NOCTURNA, consolidated[0].turno)
+    }
+
+    @Test
+    fun v5_coverage_optimizer_and_plus_audit_and_turno_filter() = runBlocking {
+        // 1. Auditoría detecta choque ±1 y optimizador lo corrige a 8/8 term y 24/100 zonas
+        val colliding = listOf("41", "42", "11", "21", "55", "56", "78", "90")
+        val badAudit = QuinielaPlusEngine.auditarBoleta(colliding)
+        assertFalse(badAudit.esOptima)
+        assertTrue(badAudit.paresCercanos.isNotEmpty())
+        assertTrue(badAudit.coberturaAprox < 24)
+
+        val fixed = QuinielaPlusEngine.optimizarBoleta(colliding, emptyList())
+        assertEquals(8, fixed.size)
+        val goodAudit = QuinielaPlusEngine.auditarBoleta(fixed)
+        assertTrue(goodAudit.esOptima)
+        assertEquals(8, goodAudit.terminacionesUnicas)
+        assertEquals(24, goodAudit.coberturaAprox)
+
+        // 2. StatisticalEngine soporta filtro por turno y estrategia con métricas de cobertura
+        val cal = SorteoCalendarProvider()
+        val draws = (1..35).map { d ->
+            val dt = LocalDate.of(2026, 10, 1).plusDays(d.toLong())
+            val safe = if (dt.dayOfWeek.value == 7) dt.plusDays(1) else dt
+            SorteoDomain(
+                id = d.toLong(),
+                loteria = Jurisdiccion.PROVINCIA,
+                fechaIso = safe.toString(),
+                turno = TurnoSorteo.NOCTURNA,
+                numeros = sample20(1200 + d * 13),
+                estado = EstadoVerificacion.VERIFICADO
+            )
+        }
+        val res = StatisticalEngine(cal).analyze(
+            allDraws = draws,
+            jurisdiccion = Jurisdiccion.PROVINCIA,
+            ventana = VentanaAnalisis.TODO,
+            topCount = 5,
+            turnoFiltro = TurnoSorteo.NOCTURNA,
+            estrategia = EstrategiaSeleccion.COBERTURA_APROX,
+            referenceDate = LocalDate.of(2026, 12, 1)
+        )
+        assertEquals(5, res.candidatos.size)
+        assertEquals(15, res.coberturaAprox)
+        assertEquals(5, res.terminacionesUnicas)
+        assertEquals(5, res.decenasUnicas)
+        assertEquals(TurnoSorteo.NOCTURNA, res.turnoFiltro)
+
+        // 3. QuinielaPlusAnalyticsEngine devuelve backtest real y combos con cobertura óptima 24/100
+        val plusDraws = (1..65).map { d ->
+            val dt = LocalDate.of(2026, 9, 1).plusDays(d.toLong())
+            val nums2 = (0 until 20).map { k -> ((d * 7 + k * 5) % 100).toString().padStart(2, '0') }
+            PlusSorteo(fechaIso = dt.toString(), numerosPlus = nums2, origen = "TestV5")
+        }
+        val pa = QuinielaPlusAnalyticsEngine.analyze(
+            allDrawsDesc = plusDraws.reversed(),
+            ventana = VentanaPlus.TOTAL,
+            estrategia = PlusEstrategia.COBERTURA_MAX
+        )
+        assertTrue(pa.backtest.sorteosEvaluados > 0)
+        assertTrue(pa.combinacionesSugeridas.isNotEmpty())
+        assertEquals(24, pa.combinacionesSugeridas.first().coberturaAprox)
+        assertEquals(8, pa.combinacionesSugeridas.first().terminacionesUnicas)
     }
 
 }

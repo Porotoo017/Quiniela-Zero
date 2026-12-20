@@ -2,11 +2,13 @@ package com.quinielazero.app.core.analytics
 
 import com.quinielazero.app.core.calendar.SorteoCalendarProvider
 import com.quinielazero.app.core.model.CandidatoEstadistico
+import com.quinielazero.app.core.model.EstrategiaSeleccion
 import com.quinielazero.app.core.model.Jurisdiccion
 import com.quinielazero.app.core.model.PuntoEvolucion
 import com.quinielazero.app.core.model.QuinielaMeanings
 import com.quinielazero.app.core.model.ResultadoEstadistico
 import com.quinielazero.app.core.model.SorteoDomain
+import com.quinielazero.app.core.model.TurnoSorteo
 import com.quinielazero.app.core.model.VentanaAnalisis
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -40,6 +42,28 @@ class StatisticalEngine(
     companion object {
         private val NUM_STRINGS = Array(100) { String.format(Locale.US, "%02d", it) }
         private val ORDER_BY_DATE = compareBy<SorteoDomain> { it.fechaIso }.thenBy { it.turno.orden }
+
+        fun circularDist(a: Int, b: Int): Int {
+            val d = kotlin.math.abs(a - b) % 100
+            return min(d, 100 - d)
+        }
+
+        fun approxCoverageCount(numbers: List<String>): Int {
+            val cov = BooleanArray(100)
+            var count = 0
+            for (s in numbers) {
+                val v = parseLastTwoDigits(s)
+                if (v !in 0..99) continue
+                for (delta in -1..1) {
+                    val idx = (v + delta + 100) % 100
+                    if (!cov[idx]) {
+                        cov[idx] = true
+                        count++
+                    }
+                }
+            }
+            return count
+        }
 
         private fun parseLastTwoDigits(num: String): Int {
             val len = num.length
@@ -86,15 +110,17 @@ class StatisticalEngine(
         jurisdiccion: Jurisdiccion,
         ventana: VentanaAnalisis,
         topCount: Int = 5,
-        avoidImmediateRepeat: Boolean = true,
+        avoidImmediateRepeat: Boolean = false,
         includeCrossJurisdiction: Boolean = true,
-        referenceDate: LocalDate = calendarProvider.todayArgentina()
+        referenceDate: LocalDate = calendarProvider.todayArgentina(),
+        turnoFiltro: TurnoSorteo? = null,
+        estrategia: EstrategiaSeleccion = EstrategiaSeleccion.EQUILIBRADO
     ): ResultadoEstadistico = withContext(Dispatchers.Default) {
         val dayStatus = calendarProvider.getDayStatus(referenceDate)
 
         val jurDrawsAsc = allDraws
             .asSequence()
-            .filter { it.loteria == jurisdiccion }
+            .filter { it.loteria == jurisdiccion && (turnoFiltro == null || it.turno == turnoFiltro) }
             .sortedWith(ORDER_BY_DATE)
             .toList()
 
@@ -104,7 +130,7 @@ class StatisticalEngine(
         val oppositeDraws = if (includeCrossJurisdiction) {
             val oppAsc = allDraws
                 .asSequence()
-                .filter { it.loteria == oppositeJur }
+                .filter { it.loteria == oppositeJur && (turnoFiltro == null || it.turno == turnoFiltro) }
                 .sortedWith(ORDER_BY_DATE)
                 .toList()
             filterDrawsForWindow(oppAsc, ventana, referenceDate)
@@ -130,28 +156,35 @@ class StatisticalEngine(
                 efectividadWalkForwardPct = 0.0,
                 entropiaShannonBits = 0.0,
                 chiCuadradoTerminaciones = 0.0,
-                ultimoActualizado = calendarProvider.nowArgentina().toLocalTime().toString().take(5)
+                ultimoActualizado = calendarProvider.nowArgentina().toLocalTime().toString().take(5),
+                turnoFiltro = turnoFiltro,
+                estrategia = estrategia
             )
         }
 
+        val safeTop = topCount.coerceIn(3, 5)
         val scored = computeMultiFactorScores(
             targetDraws = targetDraws,
             oppositeDraws = oppositeDraws,
-            topCount = topCount.coerceIn(3, 5),
+            topCount = safeTop,
             avoidImmediateRepeat = avoidImmediateRepeat,
-            includeCrossJurisdiction = includeCrossJurisdiction
+            includeCrossJurisdiction = includeCrossJurisdiction,
+            estrategia = estrategia
         )
 
         // Walk-forward rápido y acotado (hasta 8 checkpoints sobre cola reciente de <=180 sorteos)
         // para validar consistencia sin bloquear jamás la UI.
-        val evalTarget = if (totalSorteos > 180) targetDraws.takeLast(180) else targetDraws
-        val evalOpp = if (oppositeDraws.size > 180) oppositeDraws.takeLast(180) else oppositeDraws
-        val evalSpan = min(24, (evalTarget.size - 20).coerceAtLeast(0))
-        val walkForwardPct = if (evalSpan >= 5) {
+        val evalTarget = if (totalSorteos > 220) targetDraws.takeLast(220) else targetDraws
+        val evalOpp = if (oppositeDraws.size > 220) oppositeDraws.takeLast(220) else oppositeDraws
+        val evalSpan = min(60, (evalTarget.size - 20).coerceAtLeast(0))
+        var walkForwardPct = 0.0
+        var walkForwardCabPct = 0.0
+        if (evalSpan >= 5) {
             val startIdx = evalTarget.size - evalSpan
-            val step = max(1, evalSpan / 8)
+            val step = max(1, evalSpan / 20)
             var checked = 0
-            var hits = 0
+            var hits20 = 0
+            var hitsCab = 0
             var k = startIdx
             while (k < evalTarget.size) {
                 val sub = evalTarget.subList(0, k)
@@ -160,23 +193,37 @@ class StatisticalEngine(
                 val stepRes = computeMultiFactorScores(
                     targetDraws = sub,
                     oppositeDraws = subOpp,
-                    topCount = 5,
+                    topCount = safeTop,
                     avoidImmediateRepeat = avoidImmediateRepeat,
-                    includeCrossJurisdiction = includeCrossJurisdiction
+                    includeCrossJurisdiction = includeCrossJurisdiction,
+                    estrategia = estrategia
                 )
                 val nextDraw = evalTarget[k]
-                val hit = stepRes.candidates.any { cand ->
-                    val candInt = cand.numero.toIntOrNull() ?: -1
-                    nextDraw.numeros.any { parseLastTwoDigits(it) == candInt }
+                val cabInt = parseLastTwoDigits(nextDraw.cabeza)
+                var hit20 = false
+                var hitCab = false
+                for (cand in stepRes.candidates) {
+                    val ci = cand.numero.toIntOrNull() ?: -1
+                    if (ci == cabInt) hitCab = true
+                    if (!hit20 && nextDraw.numeros.any { parseLastTwoDigits(it) == ci }) hit20 = true
                 }
-                if (hit) hits++
+                if (hit20) hits20++
+                if (hitCab) hitsCab++
                 checked++
                 k += step
             }
-            if (checked > 0) (hits.toDouble() / checked.toDouble()) * 100.0 else 0.0
-        } else {
-            0.0
+            if (checked > 0) {
+                walkForwardPct = (hits20.toDouble() / checked.toDouble()) * 100.0
+                walkForwardCabPct = (hitsCab.toDouble() / checked.toDouble()) * 100.0
+            }
         }
+        val candNums = scored.candidates.map { it.numero }
+        val termUniq = candNums.mapNotNull { it.lastOrNull() }.distinct().size
+        val decUniq = candNums.mapNotNull { it.firstOrNull() }.distinct().size
+        val covAprox = approxCoverageCount(candNums)
+        val pIn20 = 1.0 - Math.pow(0.99, 20.0)
+        val theoryEn20 = (1.0 - Math.pow(1.0 - pIn20, safeTop.toDouble())) * 100.0
+        val theoryCab = safeTop.toDouble()
 
         val leadNum = scored.candidates.firstOrNull()?.numero
         val leadInt = leadNum?.toIntOrNull()
@@ -223,7 +270,15 @@ class StatisticalEngine(
             efectividadWalkForwardPct = walkForwardPct,
             entropiaShannonBits = scored.entropyBits,
             chiCuadradoTerminaciones = scored.chiSqTerminations,
-            ultimoActualizado = calendarProvider.nowArgentina().toLocalTime().toString().take(5)
+            ultimoActualizado = calendarProvider.nowArgentina().toLocalTime().toString().take(5),
+            turnoFiltro = turnoFiltro,
+            estrategia = estrategia,
+            terminacionesUnicas = termUniq,
+            decenasUnicas = decUniq,
+            coberturaAprox = covAprox,
+            efectividadCabezaPct = walkForwardCabPct,
+            azarTeoricoEn20Pct = theoryEn20,
+            azarTeoricoCabezaPct = theoryCab
         )
     }
 
@@ -232,7 +287,8 @@ class StatisticalEngine(
         oppositeDraws: List<SorteoDomain>,
         topCount: Int,
         avoidImmediateRepeat: Boolean,
-        includeCrossJurisdiction: Boolean
+        includeCrossJurisdiction: Boolean,
+        estrategia: EstrategiaSeleccion = EstrategiaSeleccion.EQUILIBRADO
     ): ScoredSet {
         val n = targetDraws.size
         val freqSlots = IntArray(100)
@@ -428,9 +484,16 @@ class StatisticalEngine(
             // Clean Empirical Bayes blend validated out-of-sample on 7,075 draws
             // (eliminates noisy small-sample Markov lift, gambler's fallacy balance & cross-lottery bleed)
             val smoothGap = (currentGap.toDouble() / 18.0).coerceIn(0.0, 1.0)
-            val composite = (0.45 * ewmaNormShort) +
-                (0.30 * ewmaNormLong) +
-                (0.25 * smoothGap)
+            val composite = when (estrategia) {
+                EstrategiaSeleccion.EQUILIBRADO ->
+                    (0.45 * ewmaNormShort) + (0.30 * ewmaNormLong) + (0.25 * smoothGap)
+                EstrategiaSeleccion.EN_RACHA ->
+                    (0.70 * ewmaNormShort) + (0.30 * ewmaNormLong)
+                EstrategiaSeleccion.ATRASADOS ->
+                    (0.75 * smoothGap) + (0.25 * ewmaNormLong)
+                EstrategiaSeleccion.COBERTURA_APROX ->
+                    (0.40 * ewmaNormShort) + (0.30 * ewmaNormLong) + (0.30 * smoothGap)
+            }
 
             val margin = 1.96 * sqrt((freqRel * (1.0 - freqRel)).coerceAtLeast(0.0) / totalSlotObs.toDouble())
             val numStr = NUM_STRINGS[num]
@@ -482,7 +545,7 @@ class StatisticalEngine(
             .sortedWith(compareByDescending<CandidatoEstadistico> { it.atrasoSorteos }.thenByDescending { it.zScoreAtraso })
             .take(5)
 
-        // Smart anti-cluster diversification: prefer UNIQUE ending digits (0-9) AND UNIQUE decades (0-9)
+        // v5.0 Optimal diversification: unique endings (0-9), unique decades (0-9), AND ±1 circular spacing >= 3
         val rankedPool = candidatesPool.sortedByDescending { it.score }
         val diversified = ArrayList<CandidatoEstadistico>(topCount)
         val usedUnits = BooleanArray(10)
@@ -492,10 +555,22 @@ class StatisticalEngine(
             val v = cand.numero.toIntOrNull() ?: continue
             val u = v % 10
             val d = v / 10
-            if (!usedUnits[u] && !usedTens[d]) {
-                diversified.add(cand)
-                usedUnits[u] = true
-                usedTens[d] = true
+            if (usedUnits[u] || usedTens[d]) continue
+            if (diversified.any { circularDist(v, it.numero.toIntOrNull() ?: -100) < 3 }) continue
+            diversified.add(cand)
+            usedUnits[u] = true
+            usedTens[d] = true
+        }
+        if (diversified.size < topCount) {
+            for (cand in rankedPool) {
+                if (diversified.size >= topCount) break
+                if (diversified.any { it.numero == cand.numero }) continue
+                val v = cand.numero.toIntOrNull() ?: continue
+                if (!usedUnits[v % 10] && !usedTens[v / 10]) {
+                    diversified.add(cand)
+                    usedUnits[v % 10] = true
+                    usedTens[v / 10] = true
+                }
             }
         }
         if (diversified.size < topCount) {

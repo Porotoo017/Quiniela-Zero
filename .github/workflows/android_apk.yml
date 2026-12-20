@@ -31,6 +31,11 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Sincronizar CSV históricos actualizados en assets del APK
+        run: |
+          if [ -f ciudad_completo.csv ]; then cp ciudad_completo.csv android/app/src/main/assets/ciudad_completo.csv; fi
+          if [ -f provincia_completo.csv ]; then cp provincia_completo.csv android/app/src/main/assets/provincia_completo.csv; fi
+
       - name: Ejecutar Tests Unitarios Kotlin (Android JVM)
         working-directory: android
         run: gradle testDebugUnitTest --no-daemon
@@ -60,8 +65,8 @@ jobs:
       - name: Publicar APK en GitHub Release (descarga directa 1 clic)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.0.0
-          name: Quiniela-Zero v4.0 (APK Android)
+          tag_name: v5.0.0
+          name: Quiniela-Zero v5.0 (APK Android)
           body: |
             Compilación automática verificada de **Quiniela-Zero**.
             - Incluye historial completo precargado de Provincia, Ciudad y Quiniela Plus + sincronización automática diaria.

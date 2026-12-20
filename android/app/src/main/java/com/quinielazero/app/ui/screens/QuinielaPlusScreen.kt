@@ -67,7 +67,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -78,6 +80,8 @@ import com.quinielazero.app.R
 import com.quinielazero.app.core.plus.EstadoJugada
 import com.quinielazero.app.core.plus.ModalidadPlus
 import com.quinielazero.app.core.plus.PlusCsvMappingSuggestion
+import com.quinielazero.app.core.plus.PlusEstrategia
+import com.quinielazero.app.core.plus.QuinielaPlusEngine
 import com.quinielazero.app.core.plus.PlusJugada
 import com.quinielazero.app.core.plus.PlusNumeroStats
 import com.quinielazero.app.core.plus.PlusPesosMotor
@@ -517,7 +521,7 @@ private fun ControlDeJugadasSection(
                                 viewModel.cargarCombinacionEnControl(topCombo.numeros)
                                 manualNumsTxt = ""
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = GoldBright, contentColor = Color(0xFF141100)),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color(0xFF04140D)),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
                         ) {
                             Text("Usar sugeridos hoy: ${topCombo.numeros.joinToString(" ")}", maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -556,7 +560,7 @@ private fun ControlDeJugadasSection(
                                 viewModel.autocompletarPlusDesdeMotor(seed)
                                 manualNumsTxt = ""
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = GoldBright, contentColor = Color(0xFF141100)),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color(0xFF04140D)),
                             modifier = Modifier.heightIn(min = 40.dp)
                         ) {
                             Text("Cambiar sugerencia")
@@ -635,6 +639,43 @@ private fun ControlDeJugadasSection(
                                     onClick = { if (num != null) viewModel.togglePlusNumber(num) }
                                 )
                             }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))                val audit = remember(state.plusNumbers) {
+                    QuinielaPlusEngine.auditarBoleta(state.plusNumbers)
+                }
+                val auditColor = when {
+                    audit.esOptima -> EmeraldNeon
+                    audit.paresCercanos.isNotEmpty() -> PendingAmber
+                    else -> MaterialTheme.colorScheme.secondary
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(auditColor.copy(alpha = 0.10f))
+                        .border(1.dp, auditColor.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = audit.resumenCorto,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = auditColor,
+                        modifier = Modifier.weight(1f).padding(end = 6.dp)
+                    )
+                    if (!audit.esOptima) {
+                        TextButton(
+                            onClick = {
+                                viewModel.optimizarBoletaPlus()
+                                manualNumsTxt = ""
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text("Optimizar", color = auditColor, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -966,7 +1007,7 @@ private fun ConfigurePlusRulesDialog(
                         )
                     )
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = GoldBright, contentColor = Color(0xFF141100))
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color(0xFF04140D))
             ) {
                 Text("Aplicar")
             }
@@ -1143,6 +1184,7 @@ private fun AnalisisPredictivoPlusSection(
     val analisis = plus.analisis
     var showWeightsPanel by remember { mutableStateOf(false) }
     var showTechnical by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
 
     if (analisis == null || !analisis.tieneDatos) {
         LazyColumn(
@@ -1163,7 +1205,7 @@ private fun AnalisisPredictivoPlusSection(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { viewModel.refreshFromSources(true) },
-                            colors = ButtonDefaults.buttonColors(containerColor = GoldBright, contentColor = Color(0xFF141100))
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color(0xFF04140D))
                         ) {
                             Text("Actualizar sorteos")
                         }
@@ -1211,6 +1253,20 @@ private fun AnalisisPredictivoPlusSection(
                     color = EmeraldNeon
                 )
                 Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PlusEstrategia.entries.forEach { strat ->
+                        FilterChip(
+                            selected = plus.estrategia == strat,
+                            onClick = { viewModel.selectPlusEstrategia(strat) },
+                            label = { Text(strat.label) },
+                            colors = plusChipColors()
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1287,13 +1343,53 @@ private fun AnalisisPredictivoPlusSection(
             }
         }
 
-        // D) Combinaciones sugeridas coherentes
+        // Rendimiento real fuera de muestra (backtest sobre Nocturna Provincia)
+        if (analisis.backtest.sorteosEvaluados > 0) {
+            item {
+                val bt = analisis.backtest
+                GlassCard {
+                    Text(
+                        "Prueba real · Últimos ${bt.sorteosEvaluados} sorteos Plus",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "${analisis.estrategia.resumen} · azar teórico: 1,46/8 (80,0% con 1+)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PlusStatMiniBox(
+                            label = "Promedio",
+                            value = "${String.format(Locale.US, "%.2f", bt.promedioAciertos)}/8",
+                            valueColor = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        PlusStatMiniBox(
+                            label = "1+ acierto",
+                            value = "${String.format(Locale.US, "%.1f", bt.pctAlMenos1)}%",
+                            valueColor = EmeraldNeon,
+                            modifier = Modifier.weight(1f)
+                        )
+                        PlusStatMiniBox(
+                            label = "Zona ±1",
+                            value = "${String.format(Locale.US, "%.0f", bt.coberturaAproxPromedio)}/100",
+                            valueColor = EmeraldNeon,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // D) Combinaciones sugeridas coherentes (8/8 terminaciones, máxima cobertura ±1 = 24/100)
         item {
             GlassCard(highlightBorder = true) {
-                Text("Combinaciones listas para jugar (8 números)", style = MaterialTheme.typography.titleMedium, color = GoldBright)
-                Spacer(Modifier.height(4.dp))
+                Text("Combinaciones listas (8 números)", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    "Armadas automáticamente equilibrando los números que más salen, los atrasados y las terminaciones fuertes.",
+                    "8 terminaciones distintas sin choques ±1 para cubrir el máximo del tablero.",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1304,9 +1400,9 @@ private fun AnalisisPredictivoPlusSection(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                                .border(1.dp, GoldBright.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
+                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
                                 .padding(10.dp)
                         ) {
                             Row(
@@ -1314,12 +1410,19 @@ private fun AnalisisPredictivoPlusSection(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Sugerencia #${combo.ranking}", style = MaterialTheme.typography.titleMedium, color = GoldBright)
-                                TextButton(onClick = {
-                                    viewModel.cargarCombinacionEnControl(combo.numeros)
-                                    onGoToControl()
-                                }) {
-                                    Text("Cargar en boleta")
+                                Text("Opción #${combo.ranking}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.secondary)
+                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    TextButton(onClick = {
+                                        clipboard.setText(AnnotatedString(combo.numeros.joinToString(" - ")))
+                                    }) {
+                                        Text("Copiar", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    TextButton(onClick = {
+                                        viewModel.cargarCombinacionEnControl(combo.numeros)
+                                        onGoToControl()
+                                    }) {
+                                        Text("Cargar", color = EmeraldNeon, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                             FlowRow(
@@ -1378,6 +1481,11 @@ private fun AnalisisPredictivoPlusSection(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                        Text(
+                            "Nota transparente: en Nocturna Provincia (595 sorteos reales), la correlación entre mitades es cercana a cero (r = -0,12, Chi² = 89,6). No hay magia ni patrones ocultos: la ventaja real de v5.0 es cubrir 24/100 zonas ±1 sin choques y 8/8 terminaciones y decenas distintas.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Text(
                             "Ranking ampliado (tocá para cargar)",
                             style = MaterialTheme.typography.titleMedium,

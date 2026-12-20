@@ -36,6 +36,35 @@ enum class VentanaPlus(val label: String, val cantidadSorteos: Int?) {
     TOTAL("Histórico", null)
 }
 
+enum class PlusEstrategia(val label: String, val resumen: String) {
+    EQUILIBRADA("Equilibrada", "Pulso reciente + atraso + cobertura ±1"),
+    EN_RACHA("En racha", "Prioriza números activos en los últimos sorteos"),
+    ATRASADOS("Atrasados", "Prioriza mayor espera sin salir"),
+    COBERTURA_MAX("Cobertura ±1", "Máxima separación 24/100 sin choques")
+}
+
+data class PlusAuditoriaBoleta(
+    val numeros: List<String>,
+    val terminacionesUnicas: Int,
+    val decenasUnicas: Int,
+    val coberturaAprox: Int,
+    val paresCercanos: List<String>,
+    val esOptima: Boolean,
+    val resumenCorto: String
+)
+
+data class PlusBacktestResumen(
+    val sorteosEvaluados: Int = 0,
+    val promedioAciertos: Double = 0.0,
+    val pctAlMenos1: Double = 0.0,
+    val pctAlMenos2: Double = 0.0,
+    val pctAlMenos3: Double = 0.0,
+    val pctAproximacion1: Double = 0.0,
+    val coberturaAproxPromedio: Double = 0.0,
+    val terminacionesUnicasPromedio: Double = 0.0,
+    val decenasUnicasPromedio: Double = 0.0
+)
+
 /**
  * Registro oficial de un sorteo de Quiniela Plus en el historial persistente.
  * [numerosPlus] contiene los 20 números de 2 cifras (00..99).
@@ -184,7 +213,11 @@ data class PlusCombinacionSugerida(
     val paresCount: Int,
     val altosCount: Int,
     val decenasCubiertas: Int,
-    val justificacion: String
+    val justificacion: String,
+    val terminacionesUnicas: Int = 0,
+    val coberturaAprox: Int = 0,
+    val aciertosUltimos30: Int = 0,
+    val baseUltimosN: Int = 0
 )
 
 data class PlusResultadoAnalisis(
@@ -206,7 +239,9 @@ data class PlusResultadoAnalisis(
     val tendenciasDiaSemana: List<PlusDiaSemanaStats>,
     val estacionalidadMensual: List<PlusCicloEstacional>,
     val combinacionesSugeridas: List<PlusCombinacionSugerida>,
-    val pesosAplicados: PlusPesosMotor
+    val pesosAplicados: PlusPesosMotor,
+    val estrategia: PlusEstrategia = PlusEstrategia.EQUILIBRADA,
+    val backtest: PlusBacktestResumen = PlusBacktestResumen()
 )
 
 /**

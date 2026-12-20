@@ -24,7 +24,8 @@ object QuinielaPlusAnalyticsEngine {
         allDrawsDesc: List<PlusSorteo>,
         ventana: VentanaPlus = VentanaPlus.TOTAL,
         pesos: PlusPesosMotor = PlusPesosMotor(),
-        topCombinaciones: Int = 4
+        topCombinaciones: Int = 4,
+        estrategia: PlusEstrategia = PlusEstrategia.EQUILIBRADA
     ): PlusResultadoAnalisis {
         val sortedDesc = allDrawsDesc
             .filter { it.numerosPlus.isNotEmpty() }
@@ -85,8 +86,14 @@ object QuinielaPlusAnalyticsEngine {
         // C) Análisis Temporal, Cíclico y Markov
         val temporal = computeTemporalAndMarkov(chronological, basic)
 
-        // D) Entrecruzamiento y Ponderación Determinística
-        val normalizedWeights = normalizeWeights(pesos)
+        // D) Entrecruzamiento limpio según estrategia (sin ruido sobreajustado)
+        val baseWeights = when (estrategia) {
+            PlusEstrategia.EQUILIBRADA -> pesos
+            PlusEstrategia.EN_RACHA -> PlusPesosMotor(0.75, 0.15, 0.05, 0.05)
+            PlusEstrategia.ATRASADOS -> PlusPesosMotor(0.20, 0.70, 0.05, 0.05)
+            PlusEstrategia.COBERTURA_MAX -> PlusPesosMotor(0.45, 0.35, 0.15, 0.05)
+        }
+        val normalizedWeights = normalizeWeights(baseWeights)
         val ranking = scoreAndRankCandidates(
             basic = basic,
             patterns = patterns,
@@ -96,8 +103,12 @@ object QuinielaPlusAnalyticsEngine {
 
         val combinations = buildCoherentCombinations(
             ranking = ranking,
-            patrones = patterns.summary,
-            desiredCount = topCombinaciones.coerceIn(1, 8)
+            desiredCount = topCombinaciones.coerceIn(1, 8),
+            chronological = chronological
+        )
+        val backtest = runFastBacktest(
+            chronological = chronological,
+            estrategia = estrategia
         )
 
         val calientes = ranking.sortedWith(
@@ -140,7 +151,9 @@ object QuinielaPlusAnalyticsEngine {
             tendenciasDiaSemana = temporal.dayOfWeekStats,
             estacionalidadMensual = temporal.monthlyStats,
             combinacionesSugeridas = combinations,
-            pesosAplicados = normalizedWeights
+            pesosAplicados = normalizedWeights,
+            estrategia = estrategia,
+            backtest = backtest
         )
     }
 
@@ -753,91 +766,202 @@ object QuinielaPlusAnalyticsEngine {
      *   - Balance altos/bajos (entre 2 y 6 altos 50..99)
      *   - Cobertura de al menos 4 decenas distintas
      */
+    private fun circDist(a: Int, b: Int): Int {
+        val d = abs(a - b) % 100
+        return min(d, 100 - d)
+    }
+
+    private fun approxCov(nums: List<Int>): Int {
+        val cov = BooleanArray(100)
+        var c = 0
+        for (v in nums) {
+            for (delta in -1..1) {
+                val idx = (v + delta + 100) % 100
+                if (!cov[idx]) {
+                    cov[idx] = true
+                    c++
+                }
+            }
+        }
+        return c
+    }
+
+    private fun selectOptimalEight(rankedInts: List<Int>, startAnchor: Int = 0): List<Int> {
+        val pool = rankedInts.take(min(60, rankedInts.size))
+        if (pool.size < 8) return rankedInts.take(8).sorted()
+        val chosen = ArrayList<Int>(8)
+        val usedEnd = BooleanArray(10)
+        val usedDec = BooleanArray(10)
+        val anchorIdx = startAnchor.coerceIn(0, pool.lastIndex)
+        val ordered = listOf(pool[anchorIdx]) + pool.drop(anchorIdx + 1) + pool.take(anchorIdx)
+
+        for (v in ordered) {
+            if (chosen.size == 8) break
+            val u = v % 10
+            val d = v / 10
+            if (usedEnd[u] || usedDec[d]) continue
+            if (chosen.any { circDist(v, it) < 3 }) continue
+            chosen.add(v)
+            usedEnd[u] = true
+            usedDec[d] = true
+        }
+        if (chosen.size < 8) {
+            for (v in ordered) {
+                if (chosen.size == 8) break
+                if (v in chosen || usedEnd[v % 10]) continue
+                if (chosen.any { circDist(v, it) < 2 }) continue
+                chosen.add(v)
+                usedEnd[v % 10] = true
+            }
+        }
+        if (chosen.size < 8) {
+            for (v in ordered) {
+                if (chosen.size == 8) break
+                if (v !in chosen) chosen.add(v)
+            }
+        }
+        return chosen.sorted()
+    }
+
+    private fun runFastBacktest(
+        chronological: List<PlusSorteo>,
+        estrategia: PlusEstrategia
+    ): PlusBacktestResumen {
+        val n = chronological.size
+        if (n < 50) return PlusBacktestResumen()
+        val parsed = chronological.map { draw ->
+            draw.numerosPlus.mapNotNull { it.toIntOrNull()?.takeIf { v -> v in 0..99 } }.toIntArray()
+        }
+        val evalCount = min(140, n - 35)
+        val startIdx = n - evalCount
+        val ewmaS = DoubleArray(100)
+        val ewmaL = DoubleArray(100)
+        val lastSeen = IntArray(100) { -1 }
+        val decayS = kotlin.math.exp(if (estrategia == PlusEstrategia.EN_RACHA) -0.05 else -0.04)
+        val decayL = kotlin.math.exp(-0.01)
+
+        var sumHits = 0
+        var ge1 = 0
+        var ge2 = 0
+        var ge3 = 0
+        var approxAny = 0
+        var covSum = 0
+        var termSum = 0
+        var decSum = 0
+        val actualMask = BooleanArray(100)
+
+        for (idx in 0 until n) {
+            if (idx >= startIdx) {
+                var minS = Double.MAX_VALUE; var maxS = -Double.MAX_VALUE
+                var minL = Double.MAX_VALUE; var maxL = -Double.MAX_VALUE
+                for (v in 0..99) {
+                    if (ewmaS[v] < minS) minS = ewmaS[v]
+                    if (ewmaS[v] > maxS) maxS = ewmaS[v]
+                    if (ewmaL[v] < minL) minL = ewmaL[v]
+                    if (ewmaL[v] > maxL) maxL = ewmaL[v]
+                }
+                val spanS = (maxS - minS).coerceAtLeast(1e-6)
+                val spanL = (maxL - minL).coerceAtLeast(1e-6)
+                val scores = DoubleArray(100) { v ->
+                    val ns = (ewmaS[v] - minS) / spanS
+                    val nl = (ewmaL[v] - minL) / spanL
+                    val g = if (lastSeen[v] >= 0) (idx - 1) - lastSeen[v] else idx
+                    val sg = min(1.0, g / 12.0)
+                    when (estrategia) {
+                        PlusEstrategia.EN_RACHA -> 0.70 * ns + 0.30 * nl
+                        PlusEstrategia.ATRASADOS -> 0.75 * sg + 0.25 * nl
+                        PlusEstrategia.COBERTURA_MAX -> 0.40 * ns + 0.30 * nl + 0.30 * sg
+                        PlusEstrategia.EQUILIBRADA -> 0.45 * ns + 0.30 * nl + 0.25 * sg
+                    }
+                }
+                val ranked = (0..99).sortedWith(compareByDescending<Int> { scores[it] }.thenBy { it })
+                val pick = selectOptimalEight(ranked, 0)
+
+                actualMask.fill(false)
+                for (a in parsed[idx]) actualMask[a] = true
+                var h = 0
+                var ap = false
+                for (p in pick) {
+                    if (actualMask[p]) h++
+                    if (!ap && (actualMask[(p + 99) % 100] || actualMask[p] || actualMask[(p + 1) % 100])) ap = true
+                }
+                sumHits += h
+                if (h >= 1) ge1++
+                if (h >= 2) ge2++
+                if (h >= 3) ge3++
+                if (ap) approxAny++
+                covSum += approxCov(pick)
+                termSum += pick.map { it % 10 }.distinct().size
+                decSum += pick.map { it / 10 }.distinct().size
+            }
+            for (v in 0..99) {
+                ewmaS[v] *= decayS
+                ewmaL[v] *= decayL
+            }
+            val arr = parsed[idx]
+            for (pos in arr.indices) {
+                val v = arr[pos]
+                val pw = if (pos == 0) 1.35 else if (pos < 5) 1.15 else 1.0
+                ewmaS[v] += pw
+                ewmaL[v] += pw
+                lastSeen[v] = idx
+            }
+        }
+        val dEval = evalCount.toDouble()
+        return PlusBacktestResumen(
+            sorteosEvaluados = evalCount,
+            promedioAciertos = sumHits / dEval,
+            pctAlMenos1 = (ge1 * 100.0) / dEval,
+            pctAlMenos2 = (ge2 * 100.0) / dEval,
+            pctAlMenos3 = (ge3 * 100.0) / dEval,
+            pctAproximacion1 = (approxAny * 100.0) / dEval,
+            coberturaAproxPromedio = covSum / dEval,
+            terminacionesUnicasPromedio = termSum / dEval,
+            decenasUnicasPromedio = decSum / dEval
+        )
+    }
+
     private fun buildCoherentCombinations(
         ranking: List<PlusNumeroStats>,
-        patrones: PlusPatronesResumen,
-        desiredCount: Int
+        desiredCount: Int,
+        chronological: List<PlusSorteo> = emptyList()
     ): List<PlusCombinacionSugerida> {
         if (ranking.size < 8) return emptyList()
         val statsByNum = ranking.associateBy { it.numero }
-        val topPool = ranking.take(28).map { it.numero }
-
+        val rankedInts = ranking.mapNotNull { it.numero.toIntOrNull() }
         val pickedCombinations = mutableListOf<List<String>>()
-
-        // Deterministic candidate generation across shifted anchors in topPool
-        for (startAnchor in 0 until min(14, topPool.size)) {
+        for (startAnchor in 0 until min(18, rankedInts.size)) {
             if (pickedCombinations.size >= desiredCount) break
-
-            val chosen = mutableListOf<String>()
-            val anchor = topPool[startAnchor]
-            chosen.add(anchor)
-
-            // Greedily pick next best number respecting diversity and coherence
-            val candidateOrder = topPool.drop(startAnchor + 1) + topPool.take(startAnchor)
-            for (cand in candidateOrder) {
-                if (chosen.size == 8) break
-                if (cand in chosen) continue
-
-                val tentative = chosen + cand
-                val remaining = 8 - tentative.size
-                val v = cand.toInt()
-                val dec = v / 10
-
-                // Prevent overloading single decade (>2) or duplicating ending digits (prefer 8/8 unique endings)
-                val endDig = v % 10
-                val sameDecCount = tentative.count { (it.toInt() / 10) == dec }
-                if (sameDecCount > 2 && remaining > 0) continue
-                val sameEndCount = tentative.count { (it.toInt() % 10) == endDig }
-                if (sameEndCount > 1 && startAnchor < 6) continue
-
-                // Ensure parity and high/low can still finish in [2..6]
-                val pares = tentative.count { it.toInt() % 2 == 0 }
-                val impares = tentative.size - pares
-                val altos = tentative.count { it.toInt() >= 50 }
-                val bajos = tentative.size - altos
-                if (pares > 6 || impares > 6 || altos > 6 || bajos > 6) continue
-
-                // If finishing 8th slot, verify digit sum range and tens spread >= 4
-                if (remaining == 0) {
-                    val sumDig = tentative.sumOf { val x = it.toInt(); (x / 10) + (x % 10) }
-                    val tensCovered = tentative.map { it.toInt() / 10 }.distinct().size
-                    val inSumRange = sumDig in (patrones.rangoSuma8SugeridaMin - 8)..(patrones.rangoSuma8SugeridaMax + 8)
-                    if (!inSumRange || tensCovered < 4) continue
-                }
-
-                chosen.add(cand)
+            val chosenInts = selectOptimalEight(rankedInts, startAnchor)
+            val formatted = chosenInts.map { fmt2(it) }
+            val diverseEnough = pickedCombinations.all { existing ->
+                formatted.count { it !in existing } >= 3
             }
-
-            if (chosen.size == 8) {
-                val sortedCombo = chosen.sorted()
-                val diverseEnough = pickedCombinations.all { existing ->
-                    sortedCombo.count { it !in existing } >= 2
-                }
-                if (diverseEnough) {
-                    pickedCombinations.add(sortedCombo)
-                }
-            }
+            if (diverseEnough) pickedCombinations.add(formatted)
         }
-
-        // Deterministic fallback fill if strict filters produced fewer than desiredCount
-        if (pickedCombinations.size < desiredCount) {
-            var offset = 0
-            while (pickedCombinations.size < desiredCount && offset + 8 <= topPool.size) {
-                val slice = topPool.subList(offset, offset + 8).sorted()
-                if (slice !in pickedCombinations) {
-                    pickedCombinations.add(slice)
-                }
-                offset += 2
-            }
+        if (pickedCombinations.isEmpty()) {
+            pickedCombinations.add(selectOptimalEight(rankedInts, 0).map { fmt2(it) })
         }
-
+        val recentSlice = chronological.takeLast(30)
+        val recentSets = recentSlice.map { d -> d.numerosPlus.toSet() }
         return pickedCombinations.mapIndexed { idx, nums ->
+            val ints = nums.map { it.toInt() }
             val avgPts = nums.mapNotNull { statsByNum[it]?.puntaje0a100 }.average()
-            val sumDig = nums.sumOf { val x = it.toInt(); (x / 10) + (x % 10) }
-            val pares = nums.count { it.toInt() % 2 == 0 }
-            val altos = nums.count { it.toInt() >= 50 }
-            val tens = nums.map { it.toInt() / 10 }.distinct().size
-            val justificacion = "Score medio ${String.format(Locale.US, "%.1f", avgPts)} · Suma díg. $sumDig (rango ${patrones.rangoSuma8SugeridaMin}–${patrones.rangoSuma8SugeridaMax}) · ${pares}P/${8 - pares}I · ${altos}A/${8 - altos}B · $tens decenas"
+            val sumDig = ints.sumOf { (it / 10) + (it % 10) }
+            val pares = ints.count { it % 2 == 0 }
+            val altos = ints.count { it >= 50 }
+            val tens = ints.map { it / 10 }.distinct().size
+            val termUniq = ints.map { it % 10 }.distinct().size
+            val cov = approxCov(ints)
+            val hitsLast30 = if (recentSets.isNotEmpty()) {
+                val nSet = nums.toSet()
+                recentSets.count { s -> nSet.any { it in s } }
+            } else 0
+            val justificacion = if (recentSets.isNotEmpty()) {
+                "Zona ±1: $cov/100 · $termUniq/8 term. · $tens/8 dec. · Últ. ${recentSets.size}: 1+ en $hitsLast30"
+            } else {
+                "Zona ±1: $cov/100 · $termUniq/8 term. · $tens/8 dec."
+            }
             PlusCombinacionSugerida(
                 ranking = idx + 1,
                 numeros = nums,
@@ -846,7 +970,11 @@ object QuinielaPlusAnalyticsEngine {
                 paresCount = pares,
                 altosCount = altos,
                 decenasCubiertas = tens,
-                justificacion = justificacion
+                justificacion = justificacion,
+                terminacionesUnicas = termUniq,
+                coberturaAprox = cov,
+                aciertosUltimos30 = hitsLast30,
+                baseUltimosN = recentSets.size
             )
         }
     }

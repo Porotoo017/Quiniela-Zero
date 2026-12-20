@@ -234,4 +234,114 @@ object QuinielaPlusEngine {
             porcentajeAcierto = pctAcierto
         )
     }
+
+    private fun circDist(a: Int, b: Int): Int {
+        val d = kotlin.math.abs(a - b) % 100
+        return minOf(d, 100 - d)
+    }
+
+    fun auditarBoleta(numeros: List<String>): PlusAuditoriaBoleta {
+        val limpios = numeros
+            .mapNotNull { s ->
+                val d = s.trim().filter(Char::isDigit)
+                if (d.isEmpty()) null else d.takeLast(2).padStart(2, '0')
+            }
+            .distinct()
+        if (limpios.isEmpty()) {
+            return PlusAuditoriaBoleta(
+                numeros = emptyList(),
+                terminacionesUnicas = 0,
+                decenasUnicas = 0,
+                coberturaAprox = 0,
+                paresCercanos = emptyList(),
+                esOptima = false,
+                resumenCorto = "Elegí 8 números para revisar la cobertura"
+            )
+        }
+        val cov = BooleanArray(100)
+        var covCount = 0
+        val ints = limpios.map { it.toInt() }.sorted()
+        for (v in ints) {
+            for (delta in -1..1) {
+                val idx = (v + delta + 100) % 100
+                if (!cov[idx]) {
+                    cov[idx] = true
+                    covCount++
+                }
+            }
+        }
+        val cercanos = mutableListOf<String>()
+        for (i in ints.indices) {
+            for (j in i + 1 until ints.size) {
+                if (circDist(ints[i], ints[j]) <= 2) {
+                    cercanos.add("${ints[i].toString().padStart(2, '0')}–${ints[j].toString().padStart(2, '0')}")
+                }
+            }
+        }
+        val termUniq = ints.map { it % 10 }.distinct().size
+        val decUniq = ints.map { it / 10 }.distinct().size
+        val maxCov = ints.size * 3
+        val esOptima = ints.size == 8 && termUniq == 8 && decUniq >= 7 && cercanos.isEmpty()
+        val resumen = when {
+            esOptima -> "Óptima · Zona ±1: $covCount/100 · 8/8 term. · $decUniq/8 dec."
+            cercanos.isNotEmpty() -> "Choque ±1 (${cercanos.take(2).joinToString(", ")}) · $covCount/$maxCov zonas"
+            termUniq < ints.size -> "$termUniq/${ints.size} term. únicas · $decUniq/${ints.size} dec."
+            else -> "Zona ±1: $covCount/100 · $termUniq/${ints.size} term. · $decUniq dec."
+        }
+        return PlusAuditoriaBoleta(
+            numeros = ints.map { it.toString().padStart(2, '0') },
+            terminacionesUnicas = termUniq,
+            decenasUnicas = decUniq,
+            coberturaAprox = covCount,
+            paresCercanos = cercanos,
+            esOptima = esOptima,
+            resumenCorto = resumen
+        )
+    }
+
+    fun optimizarBoleta(
+        userNumbers: List<String>,
+        ranking: List<PlusNumeroStats>
+    ): List<String> {
+        val kept = mutableListOf<Int>()
+        val usedEnd = BooleanArray(10)
+        val usedDec = IntArray(10)
+
+        for (raw in userNumbers) {
+            if (kept.size == 8) break
+            val v = raw.trim().takeLast(2).toIntOrNull() ?: continue
+            if (v !in 0..99 || v in kept) continue
+            if (usedEnd[v % 10] || usedDec[v / 10] >= 1) continue
+            if (kept.any { circDist(v, it) < 3 }) continue
+            kept.add(v)
+            usedEnd[v % 10] = true
+            usedDec[v / 10]++
+        }
+
+        val pool = ranking.mapNotNull { it.numero.toIntOrNull() }.ifEmpty { (0..99).toList() }
+        for (v in pool) {
+            if (kept.size == 8) break
+            if (v in kept || usedEnd[v % 10] || usedDec[v / 10] >= 1) continue
+            if (kept.any { circDist(v, it) < 3 }) continue
+            kept.add(v)
+            usedEnd[v % 10] = true
+            usedDec[v / 10]++
+        }
+        if (kept.size < 8) {
+            for (v in pool) {
+                if (kept.size == 8) break
+                if (v in kept || usedEnd[v % 10]) continue
+                if (kept.any { circDist(v, it) < 2 }) continue
+                kept.add(v)
+                usedEnd[v % 10] = true
+            }
+        }
+        if (kept.size < 8) {
+            for (v in pool) {
+                if (kept.size == 8) break
+                if (v !in kept) kept.add(v)
+            }
+        }
+        return kept.sorted().map { it.toString().padStart(2, '0') }
+    }
 }

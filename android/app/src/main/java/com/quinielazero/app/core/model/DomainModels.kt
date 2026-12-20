@@ -55,6 +55,13 @@ enum class VentanaAnalisis(val label: String, val dias: Int?) {
     TODO("Todo", null)
 }
 
+enum class EstrategiaSeleccion(val label: String, val resumen: String) {
+    EQUILIBRADO("Equilibrado", "Pulso reciente + atraso suave"),
+    EN_RACHA("En racha", "Prioriza salidas recientes"),
+    ATRASADOS("Atrasados", "Mayor tiempo sin salir"),
+    COBERTURA_APROX("Cobertura ±1", "Máxima separación en el tablero")
+}
+
 enum class ThemeMode(val label: String) {
     AUTO("Automático"),
     DARK("Oscuro"),
@@ -126,7 +133,15 @@ data class ResultadoEstadistico(
     val efectividadWalkForwardPct: Double,
     val entropiaShannonBits: Double,
     val chiCuadradoTerminaciones: Double,
-    val ultimoActualizado: String
+    val ultimoActualizado: String,
+    val turnoFiltro: TurnoSorteo? = null,
+    val estrategia: EstrategiaSeleccion = EstrategiaSeleccion.EQUILIBRADO,
+    val terminacionesUnicas: Int = 0,
+    val decenasUnicas: Int = 0,
+    val coberturaAprox: Int = 0,
+    val efectividadCabezaPct: Double = 0.0,
+    val azarTeoricoEn20Pct: Double = 64.2,
+    val azarTeoricoCabezaPct: Double = 5.0
 )
 
 data class BoletaJugada(
@@ -172,7 +187,9 @@ data class ConfiguracionApp(
     val mutedDays: Set<Int> = emptySet(),
     val dailyLimitArs: Double = 5000.0,
     val weeklyLimitArs: Double = 20000.0,
-    val avoidImmediateRepeat: Boolean = true,
+    val avoidImmediateRepeat: Boolean = false,
     val topCount: Int = 5,
-    val includeCrossJurisdiction: Boolean = true
+    val includeCrossJurisdiction: Boolean = true,
+    val turnoFiltro: TurnoSorteo? = null,
+    val estrategia: EstrategiaSeleccion = EstrategiaSeleccion.EQUILIBRADO
 )

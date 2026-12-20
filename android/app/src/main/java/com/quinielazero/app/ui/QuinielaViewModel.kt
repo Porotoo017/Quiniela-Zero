@@ -23,6 +23,7 @@ import com.quinielazero.app.core.network.SyncReport
 import com.quinielazero.app.core.plus.ModalidadPlus
 import com.quinielazero.app.core.plus.PlusCsvImportResult
 import com.quinielazero.app.core.plus.PlusCsvMappingSuggestion
+import com.quinielazero.app.core.plus.PlusEstrategia
 import com.quinielazero.app.core.plus.PlusJugada
 import com.quinielazero.app.core.plus.PlusPesosMotor
 import com.quinielazero.app.core.plus.PlusReglasPremios
@@ -67,6 +68,7 @@ data class QuinielaPlusUiState(
     val resumenJugadas: PlusResumenJugadas = PlusResumenJugadas(0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0),
     val reglasPremios: PlusReglasPremios = PlusReglasPremios(),
     val ventanaAnalisis: VentanaPlus = VentanaPlus.TOTAL,
+    val estrategia: PlusEstrategia = PlusEstrategia.EQUILIBRADA,
     val pesosMotor: PlusPesosMotor = PlusPesosMotor(),
     val topCombinaciones: Int = 4,
     val analisis: PlusResultadoAnalisis? = null,
@@ -86,8 +88,8 @@ data class MainUiState(
     val allDraws: List<SorteoDomain> = emptyList(),
     val significadosConStats: List<NumeroConStats> = emptyList(),
     val tickets: List<BoletaJugada> = emptyList(),
-    val plusNumbers: List<String> = listOf("07", "14", "22", "33", "48", "59", "71", "88"),
-    val plusEvaluacion: PlusEvaluacion = QuinielaPlusEngine.validarCombinacion(listOf("07", "14", "22", "33", "48", "59", "71", "88")),
+    val plusNumbers: List<String> = listOf("04", "17", "29", "41", "53", "66", "78", "90"),
+    val plusEvaluacion: PlusEvaluacion = QuinielaPlusEngine.validarCombinacion(listOf("04", "17", "29", "41", "53", "66", "78", "90")),
     val plusModule: QuinielaPlusUiState = QuinielaPlusUiState(),
     val fuentesSalud: List<FuenteSaludInfo> = emptyList(),
     val config: ConfiguracionApp = ConfiguracionApp(),
@@ -112,7 +114,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     private val selectedVentana = MutableStateFlow(VentanaAnalisis.DIAS_90)
     private val configState = MutableStateFlow(ConfiguracionApp())
     private val ticketsState = MutableStateFlow<List<BoletaJugada>>(emptyList())
-    private val plusNumbersState = MutableStateFlow(listOf("07", "14", "22", "33", "48", "59", "71", "88"))
+    private val plusNumbersState = MutableStateFlow(listOf("04", "17", "29", "41", "53", "66", "78", "90"))
     private val plusBoletasCount = MutableStateFlow(1)
     private val isBootstrapping = MutableStateFlow(true)
     private val isSyncing = MutableStateFlow(false)
@@ -131,6 +133,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     private val plusJugadasRawState = MutableStateFlow<List<PlusJugada>>(emptyList())
     private val plusReglasState = MutableStateFlow(PlusReglasPremios())
     private val plusVentanaState = MutableStateFlow(VentanaPlus.TOTAL)
+    private val plusEstrategiaState = MutableStateFlow(PlusEstrategia.EQUILIBRADA)
     private val plusPesosState = MutableStateFlow(PlusPesosMotor())
     private val plusTopCombosState = MutableStateFlow(4)
     private val plusAnalisisState = MutableStateFlow<PlusResultadoAnalisis?>(null)
@@ -155,7 +158,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
         .flowOn(Dispatchers.Default)
         .catch { emit(emptyList()) }
 
-    private val plusNavPairFlow = combine(plusReadyState, plusActiveSubTabState) { ready, tab -> ready to tab }
+    private val plusNavPairFlow = combine(plusReadyState, plusActiveSubTabState, plusEstrategiaState) { ready, tab, est -> Triple(ready, tab, est) }
 
     private val plusModuleFlow: StateFlow<QuinielaPlusUiState> = combine(
         plusNavPairFlow,
@@ -170,9 +173,10 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
         plusEditingJugadaState
     ) { values ->
         @Suppress("UNCHECKED_CAST")
-        val navPair = values[0] as Pair<Boolean, PlusSubTab>
-        val ready = navPair.first
-        val activeTab = navPair.second
+        val navTriple = values[0] as Triple<Boolean, PlusSubTab, PlusEstrategia>
+        val ready = navTriple.first
+        val activeTab = navTriple.second
+        val plusEst = navTriple.third
         @Suppress("UNCHECKED_CAST")
         val historial = values[1] as List<PlusSorteo>
         @Suppress("UNCHECKED_CAST")
@@ -197,6 +201,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
             resumenJugadas = resumen,
             reglasPremios = reglas,
             ventanaAnalisis = ventana,
+            estrategia = plusEst,
             pesosMotor = pesos,
             topCombinaciones = topCombos,
             analisis = analisis,
@@ -374,7 +379,9 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
                                 ventana = win,
                                 topCount = cfg.topCount,
                                 avoidImmediateRepeat = cfg.avoidImmediateRepeat,
-                                includeCrossJurisdiction = cfg.includeCrossJurisdiction
+                                includeCrossJurisdiction = cfg.includeCrossJurisdiction,
+                                turnoFiltro = cfg.turnoFiltro,
+                                estrategia = cfg.estrategia
                             )
                         }
                         val oppJob = async {
@@ -384,7 +391,9 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
                                 ventana = win,
                                 topCount = cfg.topCount,
                                 avoidImmediateRepeat = cfg.avoidImmediateRepeat,
-                                includeCrossJurisdiction = cfg.includeCrossJurisdiction
+                                includeCrossJurisdiction = cfg.includeCrossJurisdiction,
+                                turnoFiltro = cfg.turnoFiltro,
+                                estrategia = cfg.estrategia
                             )
                         }
                         statResult.value = mainJob.await()
@@ -399,15 +408,22 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
 
         // Recálculo automático del motor predictivo Plus cada vez que cambia el historial o parámetros
         viewModelScope.launch {
-            combine(plusHistoryFlow, plusVentanaState, plusPesosState, plusTopCombosState) { hist, win, pesos, topN ->
-                Quad(hist, win, pesos, topN)
-            }.conflate().collect { (hist, win, pesos, topN) ->
+            combine(plusHistoryFlow, plusVentanaState, plusPesosState, plusTopCombosState, plusEstrategiaState) { hist, win, pesos, topN, est ->
+                arrayOf<Any>(hist, win, pesos, topN, est)
+            }.conflate().collect { arr ->
+                @Suppress("UNCHECKED_CAST")
+                val hist = arr[0] as List<PlusSorteo>
+                val win = arr[1] as VentanaPlus
+                val pesos = arr[2] as PlusPesosMotor
+                val topN = arr[3] as Int
+                val est = arr[4] as PlusEstrategia
                 val computed = withContext(Dispatchers.Default) {
                     QuinielaPlusAnalyticsEngine.analyze(
                         allDrawsDesc = hist,
                         ventana = win,
                         pesos = pesos,
-                        topCombinaciones = topN
+                        topCombinaciones = topN,
+                        estrategia = est
                     )
                 }
                 plusAnalisisState.value = computed
@@ -799,6 +815,18 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
 
     fun selectPlusVentana(ventana: VentanaPlus) {
         plusVentanaState.value = ventana
+    }
+
+    fun selectPlusEstrategia(estrategia: PlusEstrategia) {
+        plusEstrategiaState.value = estrategia
+    }
+
+    fun optimizarBoletaPlus() {
+        val ranking = plusAnalisisState.value?.rankingCandidatos.orEmpty()
+        val optimized = QuinielaPlusEngine.optimizarBoleta(plusNumbersState.value, ranking)
+        plusNumbersState.value = optimized
+        val audit = QuinielaPlusEngine.auditarBoleta(optimized)
+        toastMessage.value = "Boleta optimizada · ${audit.resumenCorto}"
     }
 
     fun updatePlusPesos(pesos: PlusPesosMotor) {
