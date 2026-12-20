@@ -643,7 +643,8 @@ private fun ControlDeJugadasSection(
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))                val audit = remember(state.plusNumbers) {
+                Spacer(Modifier.height(10.dp))
+                val audit = remember(state.plusNumbers) {
                     QuinielaPlusEngine.auditarBoleta(state.plusNumbers)
                 }
                 val auditColor = when {
