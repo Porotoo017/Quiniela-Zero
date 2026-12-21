@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
+import com.quinielazero.app.core.analytics.OracleCrossEngine
+import com.quinielazero.app.core.analytics.OracleReport
 import com.quinielazero.app.core.analytics.StatisticalEngine
 import com.quinielazero.app.core.calendar.CalendarDayStatus
 import com.quinielazero.app.core.calendar.SorteoCalendarProvider
@@ -85,6 +87,7 @@ data class MainUiState(
     val calendarStatus: CalendarDayStatus? = null,
     val estadistica: ResultadoEstadistico? = null,
     val estadisticaOpuesta: ResultadoEstadistico? = null,
+    val oracleReport: OracleReport? = null,
     val allDraws: List<SorteoDomain> = emptyList(),
     val significadosConStats: List<NumeroConStats> = emptyList(),
     val tickets: List<BoletaJugada> = emptyList(),
@@ -123,6 +126,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     private val toastMessage = MutableStateFlow<String?>(null)
     private val statResult = MutableStateFlow<ResultadoEstadistico?>(null)
     private val oppositeResult = MutableStateFlow<ResultadoEstadistico?>(null)
+    private val oracleResult = MutableStateFlow<OracleReport?>(null)
     private var lastAutoSyncMillis: Long = 0L
 
     // Flujos exclusivos del módulo Quiniela Plus
@@ -283,7 +287,8 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
         plusModuleFlow,
         healthFlow,
         statResult,
-        oppositeResult
+        oppositeResult,
+        oracleResult
     ) { values ->
         val meta = values[0] as CoreMeta
         @Suppress("UNCHECKED_CAST")
@@ -300,6 +305,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
         val health = values[7] as List<FuenteSaludInfo>
         val stat = values[8] as ResultadoEstadistico?
         val oppStat = values[9] as ResultadoEstadistico?
+        val oracle = values[10] as OracleReport?
 
         MainUiState(
             isBootstrapping = meta.booting,
@@ -309,6 +315,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
             calendarStatus = calendarProvider.getDayStatus(),
             estadistica = stat,
             estadisticaOpuesta = oppStat,
+            oracleReport = oracle,
             allDraws = draws,
             significadosConStats = meaningsStats,
             tickets = evaluatedTickets,
@@ -396,8 +403,16 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
                                 estrategia = cfg.estrategia
                             )
                         }
+                        val oracleJob = async {
+                            OracleCrossEngine.analyze(
+                                allDraws = draws,
+                                jurisdiccion = jur,
+                                today = calendarProvider.todayArgentina()
+                            )
+                        }
                         statResult.value = mainJob.await()
                         oppositeResult.value = oppJob.await()
+                        oracleResult.value = oracleJob.await()
                     }
                 }
                 withContext(Dispatchers.IO) {

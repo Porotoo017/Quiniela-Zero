@@ -49,6 +49,7 @@ import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MenuBook
@@ -159,6 +160,7 @@ enum class AppTab(
     val icon: ImageVector
 ) {
     ESTIMACIONES("Inicio", "Quinielas y Plus", "Números para jugar y resultados al día", Icons.Outlined.AutoGraph),
+    ORACULO("Oráculo", "Oráculo y Cruce", "Pirámide, Cruceta, Seguidores y auditoría real", Icons.Outlined.Explore),
     PLUS("Q. Plus", "Quiniela Plus", "Resultados automáticos, jugadas y sugeridos", Icons.Outlined.StarOutline),
     HISTORIAL("Historial", "Historial Oficial", "Extractos de Provincia y Ciudad", Icons.Outlined.History),
     SIGNIFICADOS("Sueños", "Números y Sueños", "Tabla tradicional del 00 al 99", Icons.Outlined.MenuBook),
@@ -166,7 +168,7 @@ enum class AppTab(
     AJUSTES("Ajustes", "Fuentes y Ajustes", "Tema, feriados y alertas", Icons.Outlined.Settings);
 
     companion object {
-        val bottomNavTabs = listOf(ESTIMACIONES, PLUS, HISTORIAL, SIGNIFICADOS, JUGADAS)
+        val bottomNavTabs = listOf(ESTIMACIONES, ORACULO, PLUS, HISTORIAL, JUGADAS)
     }
 }
 
@@ -530,6 +532,7 @@ private fun TabContent(
     Box(modifier = modifier.fillMaxSize()) {
         when (tab) {
             AppTab.ESTIMACIONES -> EstimacionesScreen(state, viewModel, isTablet, snackbarHostState, onNavigateToTab)
+            AppTab.ORACULO -> OracleCrossScreen(state, viewModel, snackbarHostState, onNavigateToTab)
             AppTab.HISTORIAL -> HistorialScreen(state, viewModel)
             AppTab.PLUS -> QuinielaPlusScreen(state, viewModel)
             AppTab.SIGNIFICADOS -> SignificadosScreen(state, viewModel, isTablet, onNavigateToTab)
@@ -1101,6 +1104,42 @@ fun EstimacionesScreen(
                         }
                         TextButton(onClick = { onNavigateToTab(AppTab.PLUS) }) {
                             Text("Abrir", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            // 5b. Compact Oracle & Cross-Data Teaser Card
+            state.oracleReport?.let { orac ->
+                item {
+                    GlassCard(highlightBorder = true) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Oráculo y Cruce · ${orac.jurisdiccion.label}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "Consenso: ${orac.consensoPicks.joinToString(" · ")}",
+                                    style = NumericDisplayStyle,
+                                    fontSize = 15.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Pirámide, Cruceta, Seguidores y cruce C↔P",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            TextButton(onClick = { onNavigateToTab(AppTab.ORACULO) }) {
+                                Text("Abrir", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }

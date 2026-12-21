@@ -1,5 +1,6 @@
 package com.quinielazero.app
 
+import com.quinielazero.app.core.analytics.OracleCrossEngine
 import com.quinielazero.app.core.analytics.StatisticalEngine
 import com.quinielazero.app.core.calendar.SorteoCalendarProvider
 import com.quinielazero.app.core.model.BoletaJugada
@@ -548,6 +549,69 @@ class QuinielaZeroTests {
         assertEquals(4, w4.cantidadBoletas)
         assertEquals(32, w4.numerosUnicos)
         assertEquals(32, w4.boletas.flatten().distinct().size)
+    }
+
+    @Test
+    fun v7_oracle_cross_engine_methods_and_backtest() {
+        // Verify mirror/invert/jaladores exact math for 01
+        assertEquals(10, OracleCrossEngine.invertAmbo(1))
+        assertEquals(56, OracleCrossEngine.mirrorAmbo(1))
+        assertEquals(listOf(26, 51, 76), OracleCrossEngine.jaladoresFamily(1))
+
+        val date = LocalDate.of(2026, 12, 19)
+        val cruceta = OracleCrossEngine.buildCruceta(date, 1, 5)
+        assertEquals(5, cruceta.pares.distinct().size)
+        val piramide = OracleCrossEngine.buildPiramide(date, 1, 5)
+        assertEquals(6, piramide.filas.size)
+        assertEquals(1, piramide.filas.last().size)
+        assertEquals(5, piramide.pares.distinct().size)
+
+        // Build deterministic Ciudad + Provincia draw history
+        val draws = ArrayList<SorteoDomain>()
+        val start = LocalDate.of(2026, 1, 1)
+        val turnos = listOf(TurnoSorteo.LA_PREVIA, TurnoSorteo.PRIMERA, TurnoSorteo.MATUTINA, TurnoSorteo.VESPERTINA, TurnoSorteo.NOCTURNA)
+        var seed = 17
+        for (day in 0 until 20) {
+            val f = start.plusDays(day.toLong()).toString()
+            for (t in turnos) {
+                seed = (seed * 37 + 13) % 100
+                val c1 = "%02d".format(seed)
+                seed = (seed * 29 + 7) % 100
+                val c2 = "%02d".format(seed)
+                draws.add(
+                    SorteoDomain(
+                        loteria = Jurisdiccion.CIUDAD,
+                        fechaIso = f,
+                        turno = t,
+                        numeros = List(20) { idx -> if (idx == 0) "12$c1" else "%04d".format((idx * 101 + seed) % 10000) },
+                        estado = EstadoVerificacion.VERIFICADO
+                    )
+                )
+                draws.add(
+                    SorteoDomain(
+                        loteria = Jurisdiccion.PROVINCIA,
+                        fechaIso = f,
+                        turno = t,
+                        numeros = List(20) { idx -> if (idx == 0) "34$c2" else "%04d".format((idx * 113 + seed) % 10000) },
+                        estado = EstadoVerificacion.VERIFICADO
+                    )
+                )
+            }
+        }
+
+        val report = OracleCrossEngine.analyze(draws, Jurisdiccion.CIUDAD, LocalDate.of(2026, 12, 20))
+        assertTrue(report != null)
+        report!!
+        assertEquals(5, report.consensoPicks.distinct().size)
+        assertTrue(report.picksPorMetodo.size >= 8)
+        report.picksPorMetodo.forEach { mp ->
+            assertEquals(5, mp.numeros.distinct().size)
+            assertTrue(mp.numeros.all { it.toInt() in 0..99 })
+        }
+        assertTrue(report.backtest.size >= 8)
+        assertTrue(report.backtest.all { it.evaluados > 0 && it.cabPorSemana60 >= 0.0 })
+        assertTrue(report.cruceOpuesta != null)
+        assertTrue(report.seguidoresUltimaCabeza.isNotEmpty())
     }
 }
 
