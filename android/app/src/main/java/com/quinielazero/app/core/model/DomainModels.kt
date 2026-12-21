@@ -1,5 +1,61 @@
 package com.quinielazero.app.core.model
 
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+private val FECHA_AR_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+private val FECHA_AR_CORTA_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM")
+
+/**
+ * Formatea una fecha ISO (yyyy-MM-dd) al formato argentino DD/MM/AAAA (ej: 21/12/2026).
+ * Si el texto ya está en otro formato o es "--", lo devuelve sin romper.
+ */
+fun formatFechaAr(raw: String): String {
+    val clean = raw.trim().substringBefore("T").substringBefore(" ")
+    if (clean.length < 8) return raw
+    return runCatching { LocalDate.parse(clean).format(FECHA_AR_FORMATTER) }
+        .getOrElse {
+            if (clean.length >= 10 && clean[4] == '-' && clean[7] == '-') {
+                "${clean.substring(8, 10)}/${clean.substring(5, 7)}/${clean.substring(0, 4)}"
+            } else {
+                raw
+            }
+        }
+}
+
+/** Formatea una fecha ISO (yyyy-MM-dd) a formato corto DD/MM (ej: 21/12). */
+fun formatFechaCortaAr(raw: String): String {
+    val clean = raw.trim().substringBefore("T").substringBefore(" ")
+    if (clean.length < 8) return raw
+    return runCatching { LocalDate.parse(clean).format(FECHA_AR_CORTA_FORMATTER) }
+        .getOrElse {
+            if (clean.length >= 10 && clean[4] == '-' && clean[7] == '-') {
+                "${clean.substring(8, 10)}/${clean.substring(5, 7)}"
+            } else {
+                raw
+            }
+        }
+}
+
+fun LocalDate.toFechaAr(): String = this.format(FECHA_AR_FORMATTER)
+
+/**
+ * Normaliza un extracto de Montevideo (Uruguay, 3 cifras oficiales 000..999) cuando una fuente
+ * secundaria antepone un único dígito de millar constante a los 20 premios.
+ */
+fun normalizeMontevideoNumbers(nums: List<String>): List<String> {
+    if (nums.size != 20) return nums
+    val padded = nums.map { it.trim().padStart(4, '0') }
+    if (!padded.all { it.length == 4 && it.all(Char::isDigit) }) return nums
+    val prefs = padded.mapTo(HashSet()) { it[0] }
+    return if (prefs.size == 1 && !prefs.contains('0')) {
+        padded.map { "0" + it.substring(1) }
+    } else {
+        padded
+    }
+}
+
 enum class Jurisdiccion(val label: String, val dbValue: String) {
     PROVINCIA("Provincia", "PROVINCIA"),
     CIUDAD("Ciudad", "CIUDAD"),
@@ -216,3 +272,37 @@ data class ConfiguracionApp(
     val turnoFiltro: TurnoSorteo? = null,
     val estrategia: EstrategiaSeleccion = EstrategiaSeleccion.SOLO_CABEZA
 )
+
+/**
+ * Turnos oficiales reales por lotería:
+ * - Montevideo (DNLQ Uruguay): Lun–Vie 2 sorteos (Vespertina 15:00 y Nocturna 21:00);
+ *   Sábado 1 sorteo (Nocturna 21:00); Domingo 0 sorteos. (11/semana)
+ * - Provincia, Ciudad, Santa Fe y Córdoba: Lun–Sáb 5 sorteos diarios; Domingo 0. (30/semana)
+ */
+fun Jurisdiccion.turnosOficiales(dayOfWeek: DayOfWeek? = null): List<TurnoSorteo> {
+    if (dayOfWeek == DayOfWeek.SUNDAY) return emptyList()
+    return when (this) {
+        Jurisdiccion.MONTEVIDEO -> if (dayOfWeek == DayOfWeek.SATURDAY) {
+            listOf(TurnoSorteo.NOCTURNA)
+        } else {
+            listOf(TurnoSorteo.VESPERTINA, TurnoSorteo.NOCTURNA)
+        }
+        else -> TurnoSorteo.entries.toList()
+    }
+}
+
+/** Horario oficial aproximado en hora Argentina (ART / UYT) según lotería y turno. */
+fun Jurisdiccion.horaOficial(turno: TurnoSorteo): String = when (this) {
+    Jurisdiccion.MONTEVIDEO -> when (turno) {
+        TurnoSorteo.VESPERTINA -> "15:00"
+        TurnoSorteo.NOCTURNA -> "21:00"
+        else -> turno.horaAprox
+    }
+    else -> turno.horaAprox
+}
+
+/** Cantidad oficial de sorteos semanales (sin feriados). */
+fun Jurisdiccion.sorteosPorSemana(): Int = when (this) {
+    Jurisdiccion.MONTEVIDEO -> 11
+    else -> 30
+}

@@ -29,6 +29,7 @@ import com.quinielazero.app.core.model.ConfiguracionApp
 import com.quinielazero.app.core.model.Jurisdiccion
 import com.quinielazero.app.core.model.SorteoDomain
 import com.quinielazero.app.core.model.VentanaAnalisis
+import com.quinielazero.app.core.model.formatFechaAr
 import com.quinielazero.app.core.network.DataSourcesManager
 import com.quinielazero.app.data.local.EncryptedTicketStore
 import com.quinielazero.app.data.local.HistorialBootstrap
@@ -91,7 +92,7 @@ object NotificationContentBuilder {
         return when {
             date.dayOfWeek == DayOfWeek.SUNDAY -> {
                 "Domingo · Planificá tu semana" to
-                    "Hoy es domingo y NO hay sorteos oficiales en Provincia ni Ciudad. ¡Arrancá la semana con foco! Sugeridos semanales — Prov: $provTxt | Ciu: $ciuTxt."
+                    "Hoy es domingo y NO hay sorteos oficiales en ninguna de las 5 loterías. ¡Arrancá la semana con foco! Referencia — Prov: $provTxt | Ciu: $ciuTxt."
             }
             calendar.isHoliday(date) -> {
                 "Modo Feriado · Planificación" to
@@ -132,7 +133,7 @@ object NotificationContentBuilder {
         val todayDraws = draws.filter { it.fechaIso == todayIso }
         if (todayDraws.isEmpty()) {
             return "Cierre del Día · Sin extractos" to
-                "No se registraron sorteos nuevos hoy ($todayIso) o están pendientes de verificación."
+                "No se registraron sorteos nuevos hoy (${formatFechaAr(todayIso)}) o están pendientes de verificación."
         }
         val cabezasTxt = todayDraws
             .sortedBy { it.turno.orden }
@@ -147,7 +148,7 @@ object NotificationContentBuilder {
         val hitsSuggested = todayDraws.count { d ->
             picksProvincia.any { p -> d.numeros.any { it.endsWith(p) } }
         }
-        return "Resumen Nocturno · $todayIso" to
+        return "Resumen Nocturno · ${formatFechaAr(todayIso)}" to
             "$cabezasTxt. Coincidencias c/estimación: $hitsSuggested · Aciertos en Mis Jugadas: $hitsToday."
     }
 }

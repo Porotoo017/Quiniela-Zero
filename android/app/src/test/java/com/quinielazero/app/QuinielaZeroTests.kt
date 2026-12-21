@@ -11,6 +11,12 @@ import com.quinielazero.app.core.model.QuinielaMeanings
 import com.quinielazero.app.core.model.SorteoDomain
 import com.quinielazero.app.core.model.TurnoSorteo
 import com.quinielazero.app.core.model.VentanaAnalisis
+import com.quinielazero.app.core.model.formatFechaAr
+import com.quinielazero.app.core.model.formatFechaCortaAr
+import com.quinielazero.app.core.model.horaOficial
+import com.quinielazero.app.core.model.normalizeMontevideoNumbers
+import com.quinielazero.app.core.model.sorteosPorSemana
+import com.quinielazero.app.core.model.turnosOficiales
 import com.quinielazero.app.core.network.DataParsers
 import com.quinielazero.app.core.network.DataSourcesManager
 import com.quinielazero.app.core.network.ParsedDrawCandidate
@@ -746,6 +752,57 @@ class QuinielaZeroTests {
         assertTrue(rep.resumen5Quinielas.all { it.numeros.size == 5 })
         assertEquals(5, rep.consensoPicks.distinct().size)
     }
+
+    @Test
+    fun v11_1_montevideo_schedule_all_5_lotteries_and_date_format_ar() {
+        // Formato de fecha argentino DD/MM/AAAA
+        assertEquals("21/12/2026", formatFechaAr("2026-12-21"))
+        assertEquals("21/12", formatFechaCortaAr("2026-12-21"))
+        assertEquals("--", formatFechaAr("--"))
+        assertEquals("2026-12-21", QuinielaPlusCsvParser.normalizeDateIso("21/12/2026"))
+
+        // Montevideo: Lun–Vie 2 sorteos (Vespertina 15:00, Nocturna 21:00); Sáb 1 (Nocturna 21:00); Dom 0
+        val cal = SorteoCalendarProvider()
+        val monday = LocalDate.of(2026, 12, 21)
+        val saturday = LocalDate.of(2026, 12, 26)
+        val sunday = LocalDate.of(2026, 12, 27)
+
+        assertEquals(listOf(TurnoSorteo.VESPERTINA, TurnoSorteo.NOCTURNA), Jurisdiccion.MONTEVIDEO.turnosOficiales(monday.dayOfWeek))
+        assertEquals(listOf(TurnoSorteo.NOCTURNA), Jurisdiccion.MONTEVIDEO.turnosOficiales(saturday.dayOfWeek))
+        assertEquals(emptyList<TurnoSorteo>(), Jurisdiccion.MONTEVIDEO.turnosOficiales(sunday.dayOfWeek))
+        assertEquals("15:00", Jurisdiccion.MONTEVIDEO.horaOficial(TurnoSorteo.VESPERTINA))
+        assertEquals("21:00", Jurisdiccion.MONTEVIDEO.horaOficial(TurnoSorteo.NOCTURNA))
+        assertEquals(11, Jurisdiccion.MONTEVIDEO.sorteosPorSemana())
+
+        assertFalse(cal.isTurnAllowed(Jurisdiccion.MONTEVIDEO, monday, TurnoSorteo.LA_PREVIA))
+        assertFalse(cal.isTurnAllowed(Jurisdiccion.MONTEVIDEO, monday, TurnoSorteo.PRIMERA))
+        assertFalse(cal.isTurnAllowed(Jurisdiccion.MONTEVIDEO, monday, TurnoSorteo.MATUTINA))
+        assertTrue(cal.isTurnAllowed(Jurisdiccion.MONTEVIDEO, monday, TurnoSorteo.VESPERTINA))
+        assertTrue(cal.isTurnAllowed(Jurisdiccion.MONTEVIDEO, monday, TurnoSorteo.NOCTURNA))
+        assertFalse(cal.isTurnAllowed(Jurisdiccion.MONTEVIDEO, saturday, TurnoSorteo.VESPERTINA))
+        assertTrue(cal.isTurnAllowed(Jurisdiccion.MONTEVIDEO, saturday, TurnoSorteo.NOCTURNA))
+
+        val mvMonLabel = cal.summaryLabelFor(Jurisdiccion.MONTEVIDEO, monday)
+        assertTrue(mvMonLabel.contains("2 sorteos"))
+        assertFalse(mvMonLabel.contains("5 sorteos"))
+        val mvSatLabel = cal.summaryLabelFor(Jurisdiccion.MONTEVIDEO, saturday)
+        assertTrue(mvSatLabel.contains("1 sorteo"))
+        assertTrue(mvSatLabel.contains("21:00"))
+
+        // 4 loterías AR: 5 turnos Lun–Sáb (30/sem)
+        for (jur in listOf(Jurisdiccion.PROVINCIA, Jurisdiccion.CIUDAD, Jurisdiccion.SANTA_FE, Jurisdiccion.CORDOBA)) {
+            assertEquals(5, jur.turnosOficiales(monday.dayOfWeek).size)
+            assertEquals(5, jur.turnosOficiales(saturday.dayOfWeek).size)
+            assertEquals(0, jur.turnosOficiales(sunday.dayOfWeek).size)
+            assertEquals(30, jur.sorteosPorSemana())
+        }
+
+        // Normalización de millar constante en extracto Montevideo (ej: 19/12/2026 Nocturna)
+        val rawMv = listOf("2856", "2129", "2407", "2169", "2659", "2826", "2725", "2125", "2768", "2289", "2596", "2960", "2719", "2710", "2019", "2176", "2350", "2535", "2653", "2886")
+        val normMv = normalizeMontevideoNumbers(rawMv)
+        assertEquals("0856", normMv.first())
+        assertTrue(normMv.all { it.startsWith("0") })
+    }
 }
 
 private class FakeSorteoDao : SorteoDao {
@@ -753,6 +810,7 @@ private class FakeSorteoDao : SorteoDao {
     override suspend fun getAllOnce(): List<SorteoEntity> = emptyList()
     override suspend fun countAll(): Int = 0
     override suspend fun countByLoteria(loteria: String): Int = 0
+    override suspend fun getByLoteria(loteria: String): List<SorteoEntity> = emptyList()
     override suspend fun insertIgnoreAll(items: List<SorteoEntity>) = Unit
     override suspend fun findOne(loteria: String, fecha: String, turno: String): SorteoEntity? = null
     override suspend fun upsertAll(items: List<SorteoEntity>) = Unit

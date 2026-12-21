@@ -1,5 +1,8 @@
 package com.quinielazero.app.ui.screens
 
+import com.quinielazero.app.core.model.formatFechaAr
+import com.quinielazero.app.core.model.formatFechaCortaAr
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -179,7 +182,7 @@ fun QuinielaPlus(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = if (lastPlusFecha != null) "8 números · Último: ${lastPlusFecha.takeLast(5)}" else "8 números",
+                    text = if (lastPlusFecha != null) "8 números · Último: ${formatFechaAr(lastPlusFecha)}" else "8 números",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -463,7 +466,7 @@ private fun ControlDeJugadasSection(
     val resumen = plus.resumenJugadas
     val editing = plus.editingJugada
 
-    var fechaTxt by remember(plus.defaultFechaIso) { mutableStateOf(plus.defaultFechaIso.ifBlank { "2026-11-24" }) }
+    var fechaTxt by remember(plus.defaultFechaIso) { mutableStateOf(formatFechaAr(plus.defaultFechaIso.ifBlank { "2026-12-21" })) }
     var modalidad by remember { mutableStateOf(ModalidadPlus.QUINIELA_PLUS) }
     var montoTxt by remember { mutableStateOf("1000") }
     var notasTxt by remember { mutableStateOf("") }
@@ -479,7 +482,7 @@ private fun ControlDeJugadasSection(
     // Sincronizar campos al entrar en modo edición
     LaunchedEffect(editing?.id) {
         if (editing != null) {
-            fechaTxt = editing.fechaIso
+            fechaTxt = formatFechaAr(editing.fechaIso)
             modalidad = editing.modalidad
             montoTxt = editing.montoApostado.toLong().toString()
             notasTxt = editing.notas
@@ -496,7 +499,7 @@ private fun ControlDeJugadasSection(
                 JugadaEstadoFiltro.PENDIENTE -> j.estado == EstadoJugada.PENDIENTE
             }
             val q = filtroFechaTxt.trim()
-            val okFecha = q.isEmpty() || j.fechaIso.contains(q, ignoreCase = true) ||
+            val okFecha = q.isEmpty() || formatFechaAr(j.fechaIso).contains(q, ignoreCase = true) || j.fechaIso.contains(q, ignoreCase = true) ||
                 j.numeros.any { it.contains(q) }
             okEstado && okFecha
         }
@@ -603,7 +606,7 @@ private fun ControlDeJugadasSection(
                         Text("Último Sorteo Oficial · Quiniela Plus", style = MaterialTheme.typography.titleMedium, color = GoldBright)
                         Text(
                             if (ultimoPlus != null) {
-                                "Fecha ${ultimoPlus.fechaIso} · Sincronizado en automático (Cabeza ${ultimoPlus.numerosPlus.firstOrNull() ?: "--"})"
+                                "Fecha ${formatFechaAr(ultimoPlus.fechaIso)} · Sincronizado en automático (Cabeza ${ultimoPlus.numerosPlus.firstOrNull() ?: "--"})"
                             } else {
                                 "Sincronizando resultados oficiales en automático..."
                             },
@@ -775,7 +778,7 @@ private fun ControlDeJugadasSection(
                     OutlinedTextField(
                         value = fechaTxt,
                         onValueChange = { fechaTxt = it },
-                        label = { Text("Fecha (AAAA-MM-DD)") },
+                        label = { Text("Fecha (DD/MM/AAAA)") },
                         singleLine = true,
                         colors = plusTextFieldColors(),
                         modifier = Modifier.weight(1.1f)
@@ -1067,7 +1070,7 @@ private fun PlusJugadaCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("${jugada.fechaIso} · ${jugada.modalidad.label}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text("${formatFechaAr(jugada.fechaIso)} · ${jugada.modalidad.label}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 if (jugada.notas.isNotBlank()) {
                     Text(jugada.notas, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -1237,14 +1240,14 @@ private fun HistorialDeSorteosSection(
         val q = searchQuery.trim()
         if (q.isEmpty()) historial
         else historial.filter { d ->
-            d.fechaIso.contains(q, ignoreCase = true) ||
+            formatFechaAr(d.fechaIso).contains(q, ignoreCase = true) || d.fechaIso.contains(q, ignoreCase = true) ||
                 d.origen.contains(q, ignoreCase = true) ||
                 d.numerosPlus.any { it.contains(q) }
         }
     }
 
-    val newestDate = historial.firstOrNull()?.fechaIso ?: "--"
-    val oldestDate = historial.lastOrNull()?.fechaIso ?: "--"
+    val newestDate = historial.firstOrNull()?.fechaIso?.let(::formatFechaAr) ?: "--"
+    val oldestDate = historial.lastOrNull()?.fechaIso?.let(::formatFechaAr) ?: "--"
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1327,7 +1330,7 @@ private fun PlusSorteoHistoryCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Sorteo ${sorteo.fechaIso} · Cabeza ${sorteo.numerosPlus.firstOrNull() ?: "--"}", style = MaterialTheme.typography.titleMedium, color = GoldBright)
+                Text("Sorteo ${formatFechaAr(sorteo.fechaIso)} · Cabeza ${sorteo.numerosPlus.firstOrNull() ?: "--"}", style = MaterialTheme.typography.titleMedium, color = GoldBright)
                 Text(
                     "Sincronizado automáticamente (Nocturna Provincia)",
                     style = MaterialTheme.typography.labelMedium,
@@ -1435,7 +1438,7 @@ private fun AnalisisPredictivoPlusSection(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Análisis Predictivo Plus", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                         Text(
-                            "Último: ${analisis.fechaUltimoSorteo} · ${analisis.totalSorteosAnalizados} sorteos analizados",
+                            "Último: ${formatFechaAr(analisis.fechaUltimoSorteo)} · ${analisis.totalSorteosAnalizados} sorteos analizados",
                             style = MaterialTheme.typography.labelMedium,
                             color = GoldBright
                         )
@@ -1448,7 +1451,7 @@ private fun AnalisisPredictivoPlusSection(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Calculado en automático con ${analisis.totalSorteosAnalizados} sorteos oficiales reales (desde ${analisis.fechaPrimerSorteo}).",
+                    "Calculado en automático con ${analisis.totalSorteosAnalizados} sorteos oficiales reales (desde ${formatFechaAr(analisis.fechaPrimerSorteo)}).",
                     style = MaterialTheme.typography.labelMedium,
                     color = EmeraldNeon
                 )
@@ -1753,7 +1756,7 @@ private fun AnalisisPredictivoPlusSection(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        "${v.fechaIso.takeLast(5)} · Cab. ${v.cabezaReal}" + if (v.acertoCabeza) " · ✓ CABEZA" else "",
+                                        "${formatFechaCortaAr(v.fechaIso)} · Cab. ${v.cabezaReal}" + if (v.acertoCabeza) " · ✓ CABEZA" else "",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = if (v.acertoCabeza) EmeraldNeon else MaterialTheme.colorScheme.onSurface
@@ -1887,7 +1890,7 @@ private fun AnalisisPredictivoPlusSection(
                     ) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                         Text(
-                            "Nota transparente: en Nocturna Provincia (595 sorteos reales), la correlación entre mitades es cercana a cero (r = -0,12, Chi² = 89,6). No hay magia ni patrones ocultos: matemáticamente, con 1 boleta de 8 números la probabilidad real es 4+ = 4,1%, 5+ = 0,69% y 8/8 = 1 en 827.281. Ningún algoritmo garantiza mínimo 4 aciertos; la ventaja real de v6.0 es cubrir 24/100 zonas ±1, usar 3/4 boletas sin repetir y medir cada sorteo con total honestidad.",
+                            "Nota transparente: en Nocturna Provincia (${analisis.totalSorteosAnalizados} sorteos reales), la correlación entre mitades es cercana a cero. Ningún algoritmo garantiza 4 aciertos en 1 boleta; el sistema maximiza cobertura usando ruedas disjuntas de 3 a 8 boletas sin repetir y mide cada sorteo con total honestidad.",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -2157,7 +2160,7 @@ private fun TemporalStatsCard(analisis: PlusResultadoAnalisis) {
         Text("Tendencias por día de la semana", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(8.dp))
 
-        Text("Secuencias probables después del último sorteo (${analisis.fechaUltimoSorteo}):", style = MaterialTheme.typography.labelMedium, color = GoldBright)
+        Text("Secuencias probables después del último sorteo (${formatFechaAr(analisis.fechaUltimoSorteo)}):", style = MaterialTheme.typography.labelMedium, color = GoldBright)
         Spacer(Modifier.height(4.dp))
         val topMarkov = analisis.rankingCandidatos.sortedByDescending { it.markovLift }.take(8)
         topMarkov.forEach { m ->

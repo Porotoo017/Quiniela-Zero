@@ -29,6 +29,8 @@ import com.quinielazero.app.core.model.Jurisdiccion
 import com.quinielazero.app.core.model.SorteoDomain
 import com.quinielazero.app.core.model.ThemeMode
 import com.quinielazero.app.core.model.TurnoSorteo
+import com.quinielazero.app.core.model.formatFechaAr
+import com.quinielazero.app.core.model.normalizeMontevideoNumbers
 import com.quinielazero.app.core.plus.PlusSorteo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -114,6 +116,9 @@ interface SorteoDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnoreAll(items: List<SorteoEntity>)
+
+    @Query("SELECT * FROM sorteos WHERE loteria = :loteria")
+    suspend fun getByLoteria(loteria: String): List<SorteoEntity>
 
     @Query("SELECT * FROM sorteos WHERE loteria = :loteria AND fechaIso = :fecha AND turno = :turno LIMIT 1")
     suspend fun findOne(loteria: String, fecha: String, turno: String): SorteoEntity?
@@ -230,6 +235,23 @@ class HistorialBootstrap(
             db.withTransaction {
                 allEntities.chunked(900).forEach { chunk ->
                     dao.insertIgnoreAll(chunk)
+                }
+            }
+        }
+        // Normaliza filas previas de Montevideo (si tenían un millar constante distinto de 0)
+        runCatching {
+            val mvRows = dao.getByLoteria(Jurisdiccion.MONTEVIDEO.dbValue)
+            val fixed = mvRows.mapNotNull { row ->
+                val rawNums = row.datosCsv.split(",")
+                val norm = normalizeMontevideoNumbers(rawNums)
+                val newCsv = norm.joinToString(",")
+                if (newCsv != row.datosCsv) row.copy(datosCsv = newCsv) else null
+            }
+            if (fixed.isNotEmpty()) {
+                db.withTransaction {
+                    fixed.chunked(500).forEach { chunk ->
+                        dao.upsertAll(chunk)
+                    }
                 }
             }
         }
@@ -381,7 +403,7 @@ class ExportManager(private val context: Context) {
         var y = 92f
         draws.take(40).forEach { d ->
             val top5 = d.numeros.take(5).joinToString(" · ")
-            canvas.drawText("${d.fechaIso} | ${d.loteria.label} | ${d.turno.label} | Cab: ${d.cabeza} | [$top5] (${d.estado.label})", 36f, y, bodyPaint)
+            canvas.drawText("${formatFechaAr(d.fechaIso)} | ${d.loteria.label} | ${d.turno.label} | Cab: ${d.cabeza} | [$top5] (${d.estado.label})", 36f, y, bodyPaint)
             y += 17f
         }
         doc.finishPage(page)

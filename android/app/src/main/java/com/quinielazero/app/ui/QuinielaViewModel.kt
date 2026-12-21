@@ -20,6 +20,8 @@ import com.quinielazero.app.core.model.ResultadoEstadistico
 import com.quinielazero.app.core.model.SorteoDomain
 import com.quinielazero.app.core.model.TurnoSorteo
 import com.quinielazero.app.core.model.VentanaAnalisis
+import com.quinielazero.app.core.model.formatFechaAr
+import com.quinielazero.app.core.model.turnosOficiales
 import com.quinielazero.app.core.network.DataSourcesManager
 import com.quinielazero.app.core.network.SyncReport
 import com.quinielazero.app.core.plus.ModalidadPlus
@@ -559,6 +561,10 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
 
     fun selectJurisdiccion(jur: Jurisdiccion) {
         selectedJurisdiccion.value = jur
+        val currentTurno = configState.value.turnoFiltro
+        if (currentTurno != null && currentTurno !in jur.turnosOficiales()) {
+            updateConfig { it.copy(turnoFiltro = null) }
+        }
     }
 
     fun selectOraclePoolSize(size: Int) {
@@ -609,6 +615,10 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun addTicket(jurisdiccion: Jurisdiccion, turno: TurnoSorteo, rawNumbers: String, montoArs: Double) {
+        if (turno !in jurisdiccion.turnosOficiales()) {
+            toastMessage.value = "${jurisdiccion.label} no sortea en turno ${turno.label}."
+            return
+        }
         val cleanNums = rawNumbers.split(",", " ", ";")
             .map { it.trim().filter(Char::isDigit) }
             .filter { it.length in 2..4 }
@@ -704,7 +714,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     ): Boolean {
         val fechaIso = QuinielaPlusCsvParser.normalizeDateIso(fechaRaw)
         if (fechaIso == null) {
-            toastMessage.value = "Fecha inválida. Usá formato AAAA-MM-DD o DD/MM/AAAA."
+            toastMessage.value = "Fecha inválida. Usá formato DD/MM/AAAA (ej: 21/12/2026)."
             return false
         }
         val cleanNums = numerosInput
@@ -836,7 +846,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
             plusPrefsStore.markManuallyDeletedDate(fechaIso)
             db.plusSorteoDao().deleteByFecha(fechaIso)
         }
-        toastMessage.value = "Sorteo $fechaIso eliminado del historial Plus."
+        toastMessage.value = "Sorteo ${formatFechaAr(fechaIso)} eliminado del historial Plus."
     }
 
     fun clearAllPlusHistory() {

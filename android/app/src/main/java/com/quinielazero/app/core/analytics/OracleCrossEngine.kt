@@ -3,6 +3,7 @@ package com.quinielazero.app.core.analytics
 import com.quinielazero.app.core.model.Jurisdiccion
 import com.quinielazero.app.core.model.QuinielaMeanings
 import com.quinielazero.app.core.model.SorteoDomain
+import com.quinielazero.app.core.model.sorteosPorSemana
 import java.time.LocalDate
 import java.time.temporal.WeekFields
 import kotlin.math.abs
@@ -214,7 +215,10 @@ data class OracleDualWeeklySummary(
     val pctSemanas3Plus: Double,
     val pctSemanas4Plus: Double,
     val pctSemanas5Plus: Double,
-    val pctSemanas6Plus: Double
+    val pctSemanas6Plus: Double,
+    val loteria1Label: String = "Ciudad",
+    val loteria2Label: String = "Provincia",
+    val sorteosPorSemanaPar: Int = 60
 )
 
 data class OracleBiasDiagnostic(
@@ -1237,8 +1241,8 @@ object OracleCrossEngine {
                 pctMitad2 = p2,
                 ambasMitadesSobreAzar = p1 > k.toDouble() && p2 > k.toDouble(),
                 zScoreVsAzar = z,
-                cabPorSemana30 = p * 30.0,
-                cabPorSemana60 = p * 60.0,
+                cabPorSemana30 = p * jurisdiccion.sorteosPorSemana(),
+                cabPorSemana60 = p * (jurisdiccion.sorteosPorSemana() + oppJur.sorteosPorSemana()),
                 semanasCon3PlusEnUna = wk3Plus,
                 totalSemanas = totalWeeksCount
             )
@@ -1255,15 +1259,15 @@ object OracleCrossEngine {
                 wkHits[pair.first] = (wkHits[pair.first] ?: 0) + pair.second
                 wkCnt[pair.first] = (wkCnt[pair.first] ?: 0) + 1
             }
-            val fullWeeks = wkCnt.entries.filter { it.value >= 50 }.map { it.key }
+            val pairWeekly = jurisdiccion.sorteosPorSemana() + oppJur.sorteosPorSemana()
+            val minFullWeek = (pairWeekly * 0.80).toInt().coerceAtLeast(1)
+            val fullWeeks = wkCnt.entries.filter { it.value >= minFullWeek }.map { it.key }
             val evalWks = if (fullWeeks.isNotEmpty()) fullWeeks else wkCnt.keys.toList()
             val wDenom = evalWks.size.coerceAtLeast(1).toDouble()
             val avgWk = evalWks.sumOf { wkHits[it] ?: 0 } / wDenom
 
-            val mainC = if (jurisdiccion == Jurisdiccion.CIUDAD) main else oppRes
-            val mainP = if (jurisdiccion == Jurisdiccion.PROVINCIA) main else oppRes
-            val totH = mainC.evoTot + mainP.evoTot
-            val totE = (mainC.evalCount + mainP.evalCount).coerceAtLeast(1)
+            val totH = main.evoTot + oppRes.evoTot
+            val totE = (main.evalCount + oppRes.evalCount).coerceAtLeast(1)
 
             OracleDualWeeklySummary(
                 poolSize = k,
@@ -1271,19 +1275,22 @@ object OracleCrossEngine {
                 evaluadosTotal = totE,
                 pctCombinado = totH * 100.0 / totE,
                 pctAzar = k.toDouble(),
-                ciudadPct = if (mainC.evalCount > 0) mainC.evoTot * 100.0 / mainC.evalCount else 0.0,
-                provinciaPct = if (mainP.evalCount > 0) mainP.evoTot * 100.0 / mainP.evalCount else 0.0,
+                ciudadPct = if (main.evalCount > 0) main.evoTot * 100.0 / main.evalCount else 0.0,
+                provinciaPct = if (oppRes.evalCount > 0) oppRes.evoTot * 100.0 / oppRes.evalCount else 0.0,
                 cabPorSemana = avgWk,
-                azarCabPorSemana = k * 0.6,
+                azarCabPorSemana = k * (pairWeekly / 100.0),
                 semanasCompletas = evalWks.size,
                 pctSemanas3Plus = evalWks.count { (wkHits[it] ?: 0) >= 3 } * 100.0 / wDenom,
                 pctSemanas4Plus = evalWks.count { (wkHits[it] ?: 0) >= 4 } * 100.0 / wDenom,
                 pctSemanas5Plus = evalWks.count { (wkHits[it] ?: 0) >= 5 } * 100.0 / wDenom,
-                pctSemanas6Plus = evalWks.count { (wkHits[it] ?: 0) >= 6 } * 100.0 / wDenom
+                pctSemanas6Plus = evalWks.count { (wkHits[it] ?: 0) >= 6 } * 100.0 / wDenom,
+                loteria1Label = jurisdiccion.label,
+                loteria2Label = oppJur.label,
+                sorteosPorSemanaPar = pairWeekly
             )
         } else null
 
-        val azarCab60 = k * 0.6
+        val azarCab60 = k * ((jurisdiccion.sorteosPorSemana() + oppJur.sorteosPorSemana()) / 100.0)
         val consensoPicks = (main.livePicksByMetodo[OracleMetodo.EVOLUTIVO_V9] ?: IntArray(0)).map(::fmt2)
 
         val resumen5 = Jurisdiccion.entries.mapNotNull { jur ->

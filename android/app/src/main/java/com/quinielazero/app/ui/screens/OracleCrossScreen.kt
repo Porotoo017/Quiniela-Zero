@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.sp
 import com.quinielazero.app.core.analytics.CrucetaDiagram
 import com.quinielazero.app.core.analytics.PiramideDiagram
 import com.quinielazero.app.core.model.Jurisdiccion
+import com.quinielazero.app.core.model.formatFechaAr
+import com.quinielazero.app.core.model.formatFechaCortaAr
 import com.quinielazero.app.ui.MainUiState
 import com.quinielazero.app.ui.QuinielaViewModel
 import com.quinielazero.app.ui.components.GlassCard
@@ -196,14 +198,14 @@ fun OracleCrossScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Último: ${report.ultimoFechaIso.takeLast(5)} · ${report.ultimoTurnoLabel}",
+                            text = "Último: ${formatFechaAr(report.ultimoFechaIso)} · ${report.ultimoTurnoLabel}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                         Text(
-                            text = "Para ${report.fechaObjetivoIso.takeLast(5)}",
+                            text = "Para ${formatFechaAr(report.fechaObjetivoIso)}",
                             style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
@@ -363,7 +365,7 @@ fun OracleCrossScreen(
             item {
                 GlassCard {
                     Text(
-                        text = "Aciertos reales · Ciudad + Provincia (${dual.poolSize} n°)",
+                        text = "Aciertos reales · ${dual.loteria1Label} + ${dual.loteria2Label} (${dual.poolSize} n°)",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -391,7 +393,7 @@ fun OracleCrossScreen(
                         DualStatTile(
                             label = "Ciu / Prov",
                             value = "${String.format(Locale.US, "%.1f", dual.ciudadPct)}%",
-                            sub = "Prov ${String.format(Locale.US, "%.1f", dual.provinciaPct)}%",
+                            sub = "${dual.loteria2Label.take(4)} ${String.format(Locale.US, "%.1f", dual.provinciaPct)}%",
                             highlight = dual.ciudadPct > dual.pctAzar && dual.provinciaPct > dual.pctAzar,
                             modifier = Modifier.weight(1f)
                         )
@@ -659,7 +661,7 @@ fun OracleCrossScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                         report.ultimos15.forEach { au ->
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("${au.fechaIso.takeLast(5)} ${au.turnoLabel.take(4)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(74.dp))
+                                Text("${formatFechaCortaAr(au.fechaIso)} ${au.turnoLabel.take(4)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(74.dp))
                                 Text("Cab. ${au.cabezaReal}", style = NumericCellStyle, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (au.acertoEvolutivo) VerifiedGreen else MaterialTheme.colorScheme.onSurface, modifier = Modifier.width(64.dp))
                                 Text(au.pronostico.take(5).joinToString("·"), style = NumericCellStyle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
                                 Text(if (au.acertoEvolutivo) " ✓" else if (au.acertoArrastre) " •" else "  ", color = if (au.acertoEvolutivo) VerifiedGreen else MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -720,7 +722,7 @@ fun OracleCrossScreen(
             item {
                 GlassCard {
                     Text("Cruce Ciudad ↔ Provincia", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Última de ${cruce.loteriaOpuestaLabel}: ${cruce.cabezaOpuesta} (${cruce.turnoLabel} · ${cruce.fechaIso})", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Última de ${cruce.loteriaOpuestaLabel}: ${cruce.cabezaOpuesta} (${cruce.turnoLabel} · ${formatFechaAr(cruce.fechaIso)})", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(8.dp))
                     Text("Derivados directos (base / inv / espejo / +25):", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(4.dp))
@@ -872,7 +874,7 @@ private fun CrucetaCard(cruceta: CrucetaDiagram) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("Cruceta del Día", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("Fecha ${cruceta.fechaIso.takeLast(5)} + cabeza ${cruceta.cabezaBase}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Fecha ${formatFechaCortaAr(cruceta.fechaIso)} + cabeza ${cruceta.cabezaBase}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(cruceta.pares.take(5).joinToString(" · "), style = NumericCellStyle, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         }

@@ -5,6 +5,7 @@ import com.quinielazero.app.core.model.EstadoVerificacion
 import com.quinielazero.app.core.model.Jurisdiccion
 import com.quinielazero.app.core.model.SorteoDomain
 import com.quinielazero.app.core.model.TurnoSorteo
+import com.quinielazero.app.core.model.normalizeMontevideoNumbers
 import com.quinielazero.app.data.local.FuenteSaludDao
 import com.quinielazero.app.data.local.FuenteSaludEntity
 import com.quinielazero.app.data.local.SorteoDao
@@ -251,7 +252,7 @@ object DataParsers {
             if (pares.size == 20) {
                 val nums = (1..20).mapNotNull { pares[it] }
                 if (isValidExtracto(nums)) {
-                    out.add(ParsedDrawCandidate(Jurisdiccion.MONTEVIDEO, fechaIso, turno, nums, "quinielamontevideo.com"))
+                    out.add(ParsedDrawCandidate(Jurisdiccion.MONTEVIDEO, fechaIso, turno, normalizeMontevideoNumbers(nums), "quinielamontevideo.com"))
                 }
             }
         }
@@ -271,6 +272,7 @@ object DataParsers {
                 val numsArr = o.optJSONArray("numeros") ?: continue
                 val nums = (0 until numsArr.length()).map { numsArr.getString(it).padStart(4, '0') }
                 if (isValidExtracto(nums)) {
+                    val cleanNums = if (jur == Jurisdiccion.MONTEVIDEO) normalizeMontevideoNumbers(nums) else nums
                     val f1 = o.optString("fuente_primaria", "github-snapshot").ifBlank { "github-snapshot" }
                     val f2 = o.optString("fuente_secundaria", "").trim()
                     val estadoSnap = o.optString("estado", "").uppercase()
@@ -280,7 +282,7 @@ object DataParsers {
                             loteria = jur,
                             fechaIso = fechaIso,
                             turno = turno,
-                            numeros = nums,
+                            numeros = cleanNums,
                             fuente = f1,
                             nroSorteo = nro
                         )
@@ -358,9 +360,9 @@ class DataSourcesManager(
             if (body != null) {
                 val parsed = DataParsers.parseSnapshotJson(body)
                 candidates.addAll(parsed)
-                healthLogs.add(FuenteSaludEntity("Snapshot Auto-Sync Repo", "AMBAS", if (parsed.isNotEmpty()) "OK" else "VACIO", code, lat, "${parsed.size} sorteos recientes", nowTxt))
+                healthLogs.add(FuenteSaludEntity("Snapshot Auto-Sync Repo", "5 LOTERÍAS", if (parsed.isNotEmpty()) "OK" else "VACIO", code, lat, "${parsed.size} sorteos recientes", nowTxt))
             } else {
-                healthLogs.add(FuenteSaludEntity("Snapshot Auto-Sync Repo", "AMBAS", "ERROR", code, lat, "Sin respuesta HTTP $code", nowTxt))
+                healthLogs.add(FuenteSaludEntity("Snapshot Auto-Sync Repo", "5 LOTERÍAS", "ERROR", code, lat, "Sin respuesta HTTP $code", nowTxt))
             }
         }
 
@@ -400,10 +402,10 @@ class DataSourcesManager(
                         }
                     }
                     val lat = (System.currentTimeMillis() - t0).toInt()
-                    healthLogs.add(FuenteSaludEntity("Lotería Ciudad LOTBA", "AMBAS", if (ids.isNotEmpty()) "OK" else "CAMBIO_ESTRUCTURA", code, lat, "$totalCiudad extractos", nowTxt))
+                    healthLogs.add(FuenteSaludEntity("Lotería Ciudad LOTBA", "PROV/CIUD", if (ids.isNotEmpty()) "OK" else "CAMBIO_ESTRUCTURA", code, lat, "$totalCiudad extractos", nowTxt))
                 } else {
                     val lat = (System.currentTimeMillis() - t0).toInt()
-                    healthLogs.add(FuenteSaludEntity("Lotería Ciudad LOTBA", "AMBAS", "ERROR", code, lat, "Falla red HTTP $code", nowTxt))
+                    healthLogs.add(FuenteSaludEntity("Lotería Ciudad LOTBA", "PROV/CIUD", "ERROR", code, lat, "Falla red HTTP $code", nowTxt))
                 }
             }
 

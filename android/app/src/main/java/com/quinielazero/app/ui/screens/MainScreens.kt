@@ -127,6 +127,10 @@ import com.quinielazero.app.core.model.NumeroConStats
 import com.quinielazero.app.core.model.ThemeMode
 import com.quinielazero.app.core.model.TurnoSorteo
 import com.quinielazero.app.core.model.VentanaAnalisis
+import com.quinielazero.app.core.model.formatFechaAr
+import com.quinielazero.app.core.model.formatFechaCortaAr
+import com.quinielazero.app.core.model.horaOficial
+import com.quinielazero.app.core.model.turnosOficiales
 import com.quinielazero.app.ui.MainUiState
 import com.quinielazero.app.ui.QuinielaViewModel
 import com.quinielazero.app.ui.components.DrawNumberCircle
@@ -585,7 +589,7 @@ fun EstimacionesScreen(
                         )
                         Text(
                             text = if (latestDrawForJur != null) {
-                                "Último: ${latestDrawForJur.fechaIso} · ${latestDrawForJur.turno.label}"
+                                "Último: ${formatFechaAr(latestDrawForJur.fechaIso)} · ${latestDrawForJur.turno.label}"
                             } else if (state.allDraws.isNotEmpty()) {
                                 "${state.allDraws.size} sorteos cargados"
                             } else {
@@ -803,11 +807,11 @@ fun EstimacionesScreen(
                         colors = appChipColors(),
                         modifier = Modifier.heightIn(min = 38.dp)
                     )
-                    TurnoSorteo.entries.forEach { t ->
+                    state.selectedJurisdiccion.turnosOficiales().forEach { t ->
                         FilterChip(
                             selected = state.config.turnoFiltro == t,
                             onClick = { viewModel.updateConfig { it.copy(turnoFiltro = t) } },
-                            label = { Text(t.label, maxLines = 1) },
+                            label = { Text("${t.label} ${state.selectedJurisdiccion.horaOficial(t)}", maxLines = 1) },
                             colors = appChipColors(),
                             modifier = Modifier.heightIn(min = 38.dp)
                         )
@@ -1049,7 +1053,7 @@ fun EstimacionesScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            "${chk.fechaIso.takeLast(5)} · ${chk.turnoLabel}",
+                                            "${formatFechaCortaAr(chk.fechaIso)} · ${chk.turnoLabel}",
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Medium,
                                             color = MaterialTheme.colorScheme.onSurface
@@ -1292,7 +1296,7 @@ fun EstimacionesScreen(
                                 }
                             }
                             Text(
-                                text = "Nota transparente: en 7.475 sorteos reales la correlación entre años es casi nula (r ≈ -0,05). Ningún sistema predice sorteos independientes; el motor quita ruido, permite filtrar por turno y maximiza la cobertura ±1 sin choques.",
+                                text = "Nota transparente: en ${state.allDraws.size} sorteos reales de las 5 loterías la correlación entre años es casi nula. Ningún sistema predice sorteos independientes; el motor quita ruido, permite filtrar por turno oficial y maximiza la cobertura ±1 sin choques.",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1329,7 +1333,7 @@ fun HistorialScreen(
             .filter { filterTurno == null || it.turno == filterTurno }
             .filter { drawItem ->
                 val clean = query.trim()
-                clean.isEmpty() || drawItem.fechaIso.contains(clean) || drawItem.numeros.any { n -> n.contains(clean) }
+                clean.isEmpty() || formatFechaAr(drawItem.fechaIso).contains(clean) || drawItem.fechaIso.contains(clean) || drawItem.numeros.any { n -> n.contains(clean) }
             }
             .take(120)
             .toList()
@@ -1344,7 +1348,7 @@ fun HistorialScreen(
             LuckyBannerCard(
                 drawableRes = R.drawable.banner_dreams_clover,
                 title = "Historial Oficial",
-                subtitle = "${state.allDraws.size} sorteos guardados de Provincia y Ciudad",
+                subtitle = "${state.allDraws.size} sorteos guardados · 5 loterías + Plus",
                 height = 110.dp
             )
         }
@@ -1354,7 +1358,7 @@ fun HistorialScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                label = { Text("Buscar fecha (AAAA-MM-DD) o número") },
+                label = { Text("Buscar fecha (DD/MM/AAAA) o número") },
                 singleLine = true,
                 colors = appTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
@@ -1366,9 +1370,21 @@ fun HistorialScreen(
             ) {
                 FilterChip(selected = filterJur == null, onClick = { filterJur = null }, label = { Text("Todas", maxLines = 1) }, colors = appChipColors(), modifier = Modifier.heightIn(min = 44.dp))
                 Jurisdiccion.entries.forEach { j ->
-                    FilterChip(selected = filterJur == j, onClick = { filterJur = j }, label = { Text(j.label, maxLines = 1) }, colors = appChipColors(), modifier = Modifier.heightIn(min = 44.dp))
+                    FilterChip(
+                        selected = filterJur == j,
+                        onClick = {
+                            filterJur = j
+                            if (filterTurno != null && filterTurno !in j.turnosOficiales()) {
+                                filterTurno = null
+                            }
+                        },
+                        label = { Text(j.label, maxLines = 1) },
+                        colors = appChipColors(),
+                        modifier = Modifier.heightIn(min = 44.dp)
+                    )
                 }
-                TurnoSorteo.entries.forEach { t ->
+                val availableFilterTurnos = filterJur?.turnosOficiales() ?: TurnoSorteo.entries.toList()
+                availableFilterTurnos.forEach { t ->
                     FilterChip(
                         selected = filterTurno == t,
                         onClick = { filterTurno = if (filterTurno == t) null else t },
@@ -1405,7 +1421,7 @@ fun HistorialScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text("${draw.loteria.label} · ${draw.turno.label}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                        Text(draw.fechaIso, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(formatFechaAr(draw.fechaIso), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     VerificationBadge(draw.estado)
                 }
@@ -1574,7 +1590,7 @@ fun SignificadosScreen(
                     Text("Categoría: ${detail.significado.categoria}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
                     Text(detail.significado.detalle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                     Text(
-                        "Historial (${state.selectedJurisdiccion.label}): ${detail.apariciones} apariciones totales · Atraso actual: ${detail.atrasoSorteos} sorteos · Última vez: ${detail.ultimaFecha}.",
+                        "Historial (${state.selectedJurisdiccion.label}): ${detail.apariciones} apariciones totales · Atraso actual: ${detail.atrasoSorteos} sorteos · Última vez: ${formatFechaAr(detail.ultimaFecha)}.",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1659,7 +1675,17 @@ fun MisJugadasScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Jurisdiccion.entries.forEach { j ->
-                        FilterChip(selected = jur == j, onClick = { jur = j }, label = { Text(j.label, maxLines = 1) }, colors = appChipColors(), modifier = Modifier.heightIn(min = 44.dp))
+                        FilterChip(
+                            selected = jur == j,
+                            onClick = {
+                                jur = j
+                                val allowed = j.turnosOficiales()
+                                if (turno !in allowed) turno = allowed.last()
+                            },
+                            label = { Text(j.label, maxLines = 1) },
+                            colors = appChipColors(),
+                            modifier = Modifier.heightIn(min = 44.dp)
+                        )
                     }
                 }
                 Spacer(Modifier.height(6.dp))
@@ -1667,8 +1693,8 @@ fun MisJugadasScreen(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TurnoSorteo.entries.forEach { t ->
-                        FilterChip(selected = turno == t, onClick = { turno = t }, label = { Text(t.label, maxLines = 1) }, colors = appChipColors(), modifier = Modifier.heightIn(min = 44.dp))
+                    jur.turnosOficiales().forEach { t ->
+                        FilterChip(selected = turno == t, onClick = { turno = t }, label = { Text("${t.label} ${jur.horaOficial(t)}", maxLines = 1) }, colors = appChipColors(), modifier = Modifier.heightIn(min = 44.dp))
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -1710,7 +1736,7 @@ fun MisJugadasScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text("${ticket.jurisdiccion.label} · ${ticket.turno.label} (${ticket.fechaIso})", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text("${ticket.jurisdiccion.label} · ${ticket.turno.label} (${formatFechaAr(ticket.fechaIso)})", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                         Text("Apostado: $ ${ticket.montoArs.toInt()} ARS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(6.dp))
                         Row(

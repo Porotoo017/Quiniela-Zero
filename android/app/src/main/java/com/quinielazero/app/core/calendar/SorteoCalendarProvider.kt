@@ -3,6 +3,7 @@ package com.quinielazero.app.core.calendar
 import com.quinielazero.app.core.model.Jurisdiccion
 import com.quinielazero.app.core.model.SorteoDomain
 import com.quinielazero.app.core.model.TurnoSorteo
+import com.quinielazero.app.core.model.horaOficial
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
@@ -15,7 +16,8 @@ data class CalendarDayStatus(
     val hasDraws: Boolean,
     val turnsProvincia: List<TurnoSorteo>,
     val turnsCiudad: List<TurnoSorteo>,
-    val summaryLabel: String
+    val summaryLabel: String,
+    val turnsByJur: Map<Jurisdiccion, List<TurnoSorteo>> = emptyMap()
 )
 
 class SorteoCalendarProvider(
@@ -104,19 +106,41 @@ class SorteoCalendarProvider(
         return turno in allowed
     }
 
+    fun summaryLabelFor(jurisdiccion: Jurisdiccion, date: LocalDate = todayArgentina()): String {
+        val isSun = date.dayOfWeek == DayOfWeek.SUNDAY
+        val isHol = isHoliday(date)
+        val turns = getTurnsForDate(jurisdiccion, date)
+        return when {
+            isSun -> "Domingo sin sorteos oficiales · Modo planificación semanal"
+            isHol -> "Modo Feriado activo · Sin sorteos programados hoy"
+            jurisdiccion == Jurisdiccion.MONTEVIDEO && date.dayOfWeek == DayOfWeek.SATURDAY -> {
+                val tList = turns.joinToString(" · ") { "${it.label} ${jurisdiccion.horaOficial(it)}" }
+                "Sábado · ${turns.size} sorteo ($tList)"
+            }
+            jurisdiccion == Jurisdiccion.MONTEVIDEO -> {
+                val tList = turns.joinToString(" · ") { "${it.label} ${jurisdiccion.horaOficial(it)}" }
+                "Lun–Vie · ${turns.size} sorteos ($tList)"
+            }
+            date.dayOfWeek == DayOfWeek.SATURDAY -> "Sábado · ${turns.size} sorteos diarios"
+            else -> "Lun–Vie · ${turns.size} sorteos diarios"
+        }
+    }
+
     fun getDayStatus(date: LocalDate = todayArgentina()): CalendarDayStatus {
         val isSun = date.dayOfWeek == DayOfWeek.SUNDAY
         val isHol = isHoliday(date)
-        val provTurns = getTurnsForDate(Jurisdiccion.PROVINCIA, date)
-        val ciuTurns = getTurnsForDate(Jurisdiccion.CIUDAD, date)
-        val hasDraws = !isSun && !isHol && (provTurns.isNotEmpty() || ciuTurns.isNotEmpty())
+        val byJur = Jurisdiccion.entries.associateWith { getTurnsForDate(it, date) }
+        val provTurns = byJur[Jurisdiccion.PROVINCIA].orEmpty()
+        val ciuTurns = byJur[Jurisdiccion.CIUDAD].orEmpty()
+        val mvTurns = byJur[Jurisdiccion.MONTEVIDEO].orEmpty()
+        val hasDraws = !isSun && !isHol && byJur.values.any { it.isNotEmpty() }
 
         val label = when {
             isSun -> "Domingo sin sorteos oficiales · Modo planificación semanal"
             isHol -> "Modo Feriado activo · Sin sorteos programados hoy"
             date.dayOfWeek == DayOfWeek.SATURDAY ->
-                "Sábado (${provTurns.size} turnos Provincia / ${ciuTurns.size} Ciudad deducidos del historial)"
-            else -> "Día hábil (${provTurns.size} sorteos diarios)"
+                "Sábado · 4 loterías AR (${provTurns.size} sorteos) · Montevideo (${mvTurns.size} sorteo)"
+            else -> "Día hábil · 4 loterías AR (${provTurns.size} sorteos) · Montevideo (${mvTurns.size} sorteos)"
         }
 
         return CalendarDayStatus(
@@ -126,7 +150,8 @@ class SorteoCalendarProvider(
             hasDraws = hasDraws,
             turnsProvincia = provTurns,
             turnsCiudad = ciuTurns,
-            summaryLabel = label
+            summaryLabel = label,
+            turnsByJur = byJur
         )
     }
 }
