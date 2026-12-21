@@ -1,6 +1,11 @@
 package com.quinielazero.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -129,6 +134,7 @@ fun QuinielaPlusModuleScreen(
  * Contenedor principal 'QuinielaPlus' con estructura de pestañas (Tabs) persistente
  * para navegar entre Control de Jugadas, Historial de Sorteos y Análisis Predictivo Plus.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QuinielaPlus(
     state: MainUiState,
@@ -141,8 +147,202 @@ fun QuinielaPlus(
     val plusState = state.plusModule
     val activeSubTab = plusState.activeSubTab
     val selectedIndex = PlusSubTab.entries.indexOf(activeSubTab).coerceAtLeast(0)
+    val clipboard = LocalClipboardManager.current
+    val combos = plusState.analisis?.combinacionesSugeridas.orEmpty()
+    val ruedas = plusState.analisis?.sistemasRueda.orEmpty()
+    var comboIdx by remember { mutableStateOf(0) }
+    var activeWheelCount by remember { mutableStateOf(0) }
+    var showPlusTools by remember { mutableStateOf(false) }
+    var copiedBanner by remember { mutableStateOf(false) }
+
+    val safeComboIdx = if (combos.isNotEmpty()) comboIdx % combos.size else 0
+    val bestNums = if (combos.isNotEmpty()) combos[safeComboIdx].numeros else state.plusNumbers
+    val selectedWheel = remember(ruedas, activeWheelCount) {
+        if (activeWheelCount > 0) ruedas.firstOrNull { it.cantidadBoletas == activeWheelCount } else null
+    }
+    val lastPlusFecha = plusState.historial.firstOrNull()?.fechaIso
 
     Column(modifier = Modifier.fillMaxSize()) {
+        // Vista limpia por defecto: SOLO los números para salir en Quiniela Plus
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (!showPlusTools) Modifier.weight(1f).verticalScroll(rememberScrollState()) else Modifier)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Quiniela Plus",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    text = if (lastPlusFecha != null) "8 números · Último: ${lastPlusFecha.takeLast(5)}" else "8 números",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            GlassCard(highlightBorder = true) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (combos.isNotEmpty()) "JUGADA #${safeComboIdx + 1} · 8 NÚMEROS" else "8 NÚMEROS",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (copiedBanner) {
+                        Text(
+                            text = "Copiado",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EmeraldNeon,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    bestNums.forEach { n ->
+                        GoldNumberPill(number = n, size = 48.dp)
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(bestNums.joinToString(" - ")))
+                            copiedBanner = true
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Copiar", maxLines = 1)
+                    }
+                    Button(
+                        onClick = {
+                            if (combos.isNotEmpty()) {
+                                comboIdx = (comboIdx + 1) % combos.size
+                                copiedBanner = false
+                            } else {
+                                viewModel.autocompletarPlusDesdeMotor(comboIdx + 1)
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.secondary,
+                            contentColor = MaterialTheme.colorScheme.onSecondary
+                        )
+                    ) {
+                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Otra jugada", maxLines = 1)
+                    }
+                }
+                if (ruedas.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ruedas.forEach { r ->
+                            val isSel = activeWheelCount == r.cantidadBoletas
+                            FilterChip(
+                                selected = isSel,
+                                onClick = {
+                                    activeWheelCount = if (isSel) 0 else r.cantidadBoletas
+                                    copiedBanner = false
+                                },
+                                label = { Text("Rueda ${r.cantidadBoletas}", fontSize = 12.sp, maxLines = 1) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                                    selectedLabelColor = MaterialTheme.colorScheme.primary
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (selectedWheel != null) {
+                GlassCard {
+                    Text(
+                        text = "${selectedWheel.cantidadBoletas} jugadas (sin repetir)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        selectedWheel.boletas.forEachIndexed { idx, boleta ->
+                            Surface(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(boleta.joinToString(" - ")))
+                                    copiedBanner = true
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Boleta ${idx + 1}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        boleta.forEach { num ->
+                                            GoldNumberPill(number = num, size = 34.dp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            OutlinedButton(
+                onClick = { showPlusTools = !showPlusTools },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = if (showPlusTools) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(if (showPlusTools) "Ocultar control, historial y análisis" else "Ver control, historial y análisis")
+            }
+
+            if (!showPlusTools) {
+                ResponsibleGamingFooter()
+            }
+        }
+
+        if (showPlusTools) {
         // Barra persistente de pestañas (Tabs) dentro del contenedor QuinielaPlus
         Box(
             modifier = Modifier
@@ -244,9 +444,8 @@ fun QuinielaPlus(
                 )
             }
         }
+        }
     }
-
-
 }
 
 // =============================================================================

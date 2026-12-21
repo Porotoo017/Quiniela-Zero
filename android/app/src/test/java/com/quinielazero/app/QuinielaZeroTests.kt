@@ -711,12 +711,50 @@ class QuinielaZeroTests {
         assertTrue(rep5.ultimos15.size == 15)
         assertTrue(rep5.ultimos15.first().pronostico.size == 5)
     }
+
+    @Test
+    fun v10_five_lotteries_enum_parsing_and_oracle_quick_picks() {
+        assertEquals(Jurisdiccion.PROVINCIA, Jurisdiccion.fromString("PROVINCIA"))
+        assertEquals(Jurisdiccion.CIUDAD, Jurisdiccion.fromString("CIUDAD"))
+        assertEquals(Jurisdiccion.SANTA_FE, Jurisdiccion.fromString("Santa Fe"))
+        assertEquals(Jurisdiccion.CORDOBA, Jurisdiccion.fromString("Córdoba"))
+        assertEquals(Jurisdiccion.MONTEVIDEO, Jurisdiccion.fromString("Montevideo"))
+        assertEquals(Jurisdiccion.MONTEVIDEO, Jurisdiccion.fromString("Uruguaya"))
+        assertEquals(5, Jurisdiccion.entries.size)
+
+        val draws = mutableListOf<SorteoDomain>()
+        val turnos = listOf(TurnoSorteo.MATUTINA, TurnoSorteo.NOCTURNA)
+        for (day in 1..25) {
+            val f = "2026-12-%02d".format(day)
+            for (jur in Jurisdiccion.entries) {
+                for (t in turnos) {
+                    val seed = day * 13 + t.orden * 7 + jur.ordinal * 19
+                    val c2 = "%02d".format((seed * 29) % 100)
+                    draws.add(
+                        SorteoDomain(
+                            loteria = jur,
+                            fechaIso = f,
+                            turno = t,
+                            numeros = List(20) { idx -> if (idx == 0) "12$c2" else "%04d".format((idx * 97 + seed) % 10000) },
+                            estado = EstadoVerificacion.VERIFICADO
+                        )
+                    )
+                }
+            }
+        }
+        val rep = OracleCrossEngine.analyze(draws, Jurisdiccion.SANTA_FE, LocalDate.of(2026, 12, 26), poolSize = 5)!!
+        assertEquals(5, rep.resumen5Quinielas.size)
+        assertTrue(rep.resumen5Quinielas.all { it.numeros.size == 5 })
+        assertEquals(5, rep.consensoPicks.distinct().size)
+    }
 }
 
 private class FakeSorteoDao : SorteoDao {
     override fun observeAll(): Flow<List<SorteoEntity>> = flowOf(emptyList())
     override suspend fun getAllOnce(): List<SorteoEntity> = emptyList()
     override suspend fun countAll(): Int = 0
+    override suspend fun countByLoteria(loteria: String): Int = 0
+    override suspend fun insertIgnoreAll(items: List<SorteoEntity>) = Unit
     override suspend fun findOne(loteria: String, fecha: String, turno: String): SorteoEntity? = null
     override suspend fun upsertAll(items: List<SorteoEntity>) = Unit
 }

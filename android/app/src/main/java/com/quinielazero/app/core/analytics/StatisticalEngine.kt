@@ -127,11 +127,10 @@ class StatisticalEngine(
 
         val targetDraws = filterDrawsForWindow(jurDrawsAsc, ventana, referenceDate)
 
-        val oppositeJur = if (jurisdiccion == Jurisdiccion.PROVINCIA) Jurisdiccion.CIUDAD else Jurisdiccion.PROVINCIA
         val oppositeDraws = if (includeCrossJurisdiction) {
             val oppAsc = allDraws
                 .asSequence()
-                .filter { it.loteria == oppositeJur && (turnoFiltro == null || it.turno == turnoFiltro) }
+                .filter { it.loteria != jurisdiccion && (turnoFiltro == null || it.turno == turnoFiltro) }
                 .sortedWith(ORDER_BY_DATE)
                 .toList()
             filterDrawsForWindow(oppAsc, ventana, referenceDate)

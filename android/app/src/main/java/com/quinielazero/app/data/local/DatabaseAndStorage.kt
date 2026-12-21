@@ -109,6 +109,12 @@ interface SorteoDao {
     @Query("SELECT COUNT(*) FROM sorteos")
     suspend fun countAll(): Int
 
+    @Query("SELECT COUNT(*) FROM sorteos WHERE loteria = :loteria")
+    suspend fun countByLoteria(loteria: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnoreAll(items: List<SorteoEntity>)
+
     @Query("SELECT * FROM sorteos WHERE loteria = :loteria AND fechaIso = :fecha AND turno = :turno LIMIT 1")
     suspend fun findOne(loteria: String, fecha: String, turno: String): SorteoEntity?
 
@@ -173,13 +179,20 @@ class HistorialBootstrap(
 ) {
     suspend fun ensureSeededFromAssets() = withContext(Dispatchers.IO) {
         val dao = db.sorteoDao()
-        if (dao.countAll() > 0) return@withContext
+        val seeds = listOf(
+            Triple("provincia_completo.csv", "PROVINCIA", 8500),
+            Triple("ciudad_completo.csv", "CIUDAD", 8500),
+            Triple("cordoba_completo.csv", "CORDOBA", 8500),
+            Triple("santafe_completo.csv", "SANTA FE", 8000),
+            Triple("montevideo_completo.csv", "MONTEVIDEO", 3000)
+        )
+        val needed = seeds.filter { (_, jurDb, minExpected) ->
+            dao.countByLoteria(jurDb) < minExpected
+        }
+        if (needed.isEmpty()) return@withContext
 
-        val allEntities = ArrayList<SorteoEntity>(8000)
-        for ((assetName, jurDefault) in listOf(
-            "provincia_completo.csv" to "PROVINCIA",
-            "ciudad_completo.csv" to "CIUDAD"
-        )) {
+        val allEntities = ArrayList<SorteoEntity>(10000)
+        for ((assetName, jurDefault, _) in needed) {
             runCatching {
                 context.assets.open(assetName).use { stream ->
                     BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
@@ -216,7 +229,7 @@ class HistorialBootstrap(
         if (allEntities.isNotEmpty()) {
             db.withTransaction {
                 allEntities.chunked(900).forEach { chunk ->
-                    dao.upsertAll(chunk)
+                    dao.insertIgnoreAll(chunk)
                 }
             }
         }

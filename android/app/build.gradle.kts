@@ -13,8 +13,8 @@ android {
         applicationId = "com.quinielazero.oficial"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "9.0.0"
+        versionCode = 18
+        versionName = "10.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

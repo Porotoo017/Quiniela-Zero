@@ -200,6 +200,64 @@ object DataParsers {
         return out
     }
 
+    fun parseSoTimberoHtml(html: String, loteria: Jurisdiccion, fechaIso: String): List<ParsedDrawCandidate> {
+        val doc = Jsoup.parse(html)
+        val out = mutableListOf<ParsedDrawCandidate>()
+        for (tbl in doc.select("table")) {
+            val thText = tbl.select("thead").text().uppercase()
+            val turno = TurnoSorteo.normalizar(thText) ?: continue
+            val pares = mutableMapOf<Int, String>()
+            for (tdRow in tbl.select("tbody tr")) {
+                val tds = tdRow.select("td")
+                var i = 0
+                while (i + 1 < tds.size) {
+                    val pos = tds[i].text().trim().toIntOrNull()
+                    val dig = tds[i + 1].text().filter(Char::isDigit).padStart(4, '0')
+                    if (pos != null && pos in 1..20 && FOUR_DIGITS.matches(dig)) {
+                        pares[pos] = dig
+                    }
+                    i += 2
+                }
+            }
+            if (pares.size == 20) {
+                val nums = (1..20).mapNotNull { pares[it] }
+                if (isValidExtracto(nums)) {
+                    out.add(ParsedDrawCandidate(loteria, fechaIso, turno, nums, "soytimbero.com"))
+                }
+            }
+        }
+        return out
+    }
+
+    fun parseMontevideoHtml(html: String, fechaIso: String): List<ParsedDrawCandidate> {
+        val doc = Jsoup.parse(html)
+        val out = mutableListOf<ParsedDrawCandidate>()
+        for (art in doc.select("article.result-card")) {
+            val header = art.selectFirst("h3")?.text().orEmpty()
+            val turno = TurnoSorteo.normalizar(header) ?: continue
+            if (turno != TurnoSorteo.VESPERTINA && turno != TurnoSorteo.NOCTURNA) continue
+            val pares = mutableMapOf<Int, String>()
+            for (tr in art.select("table.result-table tbody tr")) {
+                val ths = tr.select("th.result-position")
+                val tds = tr.select("td.result-number")
+                for (i in 0 until minOf(ths.size, tds.size)) {
+                    val pos = ths[i].text().trim().toIntOrNull()
+                    val dig = tds[i].text().filter(Char::isDigit).padStart(4, '0')
+                    if (pos != null && pos in 1..20 && FOUR_DIGITS.matches(dig)) {
+                        pares[pos] = dig
+                    }
+                }
+            }
+            if (pares.size == 20) {
+                val nums = (1..20).mapNotNull { pares[it] }
+                if (isValidExtracto(nums)) {
+                    out.add(ParsedDrawCandidate(Jurisdiccion.MONTEVIDEO, fechaIso, turno, nums, "quinielamontevideo.com"))
+                }
+            }
+        }
+        return out
+    }
+
     fun parseSnapshotJson(rawJson: String): List<ParsedDrawCandidate> {
         val out = mutableListOf<ParsedDrawCandidate>()
         runCatching {
@@ -361,6 +419,50 @@ class DataSourcesManager(
                 } else {
                     healthLogs.add(FuenteSaludEntity("ViviTuSuerte (${jur.label})", jur.dbValue, "ERROR", code, lat, "Falla HTTP $code", nowTxt))
                 }
+            }
+
+            // 4. Santa Fe, Córdoba y Montevideo (fuentes HTML estáticas verificadas: hoy y ayer ART)
+            val todayArt = calendarProvider.todayArgentina()
+            val recentDates = listOf(todayArt, todayArt.minusDays(1))
+            val soytimberoTargets = listOf(
+                "santa-fe" to Jurisdiccion.SANTA_FE,
+                "cordoba" to Jurisdiccion.CORDOBA
+            )
+            for ((slug, jur) in soytimberoTargets) {
+                val t0 = System.currentTimeMillis()
+                var total = 0
+                var lastCode = 0
+                for (d in recentDates) {
+                    val url = "https://soytimbero.com/quinielas/$slug/sorteos-${d.dayOfMonth}-${d.monthValue}-${d.year}"
+                    val (code, html) = fetchWithBackoff(url, maxRetries = 1)
+                    lastCode = code
+                    if (html != null) {
+                        val parsed = DataParsers.parseSoTimberoHtml(html, jur, d.toString())
+                        candidates.addAll(parsed)
+                        total += parsed.size
+                    }
+                }
+                val lat = (System.currentTimeMillis() - t0).toInt()
+                healthLogs.add(FuenteSaludEntity("SoyTimbero (${jur.label})", jur.dbValue, if (total > 0) "OK" else "SIN_DATOS", lastCode, lat, "$total turnos", nowTxt))
+            }
+            run {
+                val t0 = System.currentTimeMillis()
+                var total = 0
+                var lastCode = 0
+                for (d in recentDates) {
+                    val dd = d.dayOfMonth.toString().padStart(2, '0')
+                    val mm = d.monthValue.toString().padStart(2, '0')
+                    val url = "https://quinielamontevideo.com/sorteos/$dd-$mm-${d.year}"
+                    val (code, html) = fetchWithBackoff(url, maxRetries = 1)
+                    lastCode = code
+                    if (html != null) {
+                        val parsed = DataParsers.parseMontevideoHtml(html, d.toString())
+                        candidates.addAll(parsed)
+                        total += parsed.size
+                    }
+                }
+                val lat = (System.currentTimeMillis() - t0).toInt()
+                healthLogs.add(FuenteSaludEntity("QuinielaMontevideo", "MONTEVIDEO", if (total > 0) "OK" else "SIN_DATOS", lastCode, lat, "$total turnos", nowTxt))
             }
         }
 

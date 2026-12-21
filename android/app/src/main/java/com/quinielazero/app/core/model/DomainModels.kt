@@ -2,11 +2,22 @@ package com.quinielazero.app.core.model
 
 enum class Jurisdiccion(val label: String, val dbValue: String) {
     PROVINCIA("Provincia", "PROVINCIA"),
-    CIUDAD("Ciudad", "CIUDAD");
+    CIUDAD("Ciudad", "CIUDAD"),
+    SANTA_FE("Santa Fe", "SANTA FE"),
+    CORDOBA("Córdoba", "CORDOBA"),
+    MONTEVIDEO("Montevideo", "MONTEVIDEO");
 
     companion object {
-        fun fromString(raw: String): Jurisdiccion =
-            if (raw.uppercase().contains("CIUDAD")) CIUDAD else PROVINCIA
+        fun fromString(raw: String): Jurisdiccion {
+            val up = raw.uppercase().trim()
+            return when {
+                "SANTA" in up -> SANTA_FE
+                "CORD" in up || "CÓRD" in up -> CORDOBA
+                "MONTE" in up || "URUG" in up -> MONTEVIDEO
+                "CIUD" in up || "NACION" in up || "LOTBA" in up -> CIUDAD
+                else -> PROVINCIA
+            }
+        }
     }
 }
 

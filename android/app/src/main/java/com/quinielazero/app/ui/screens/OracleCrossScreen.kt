@@ -4,6 +4,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -81,6 +86,7 @@ fun OracleCrossScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val report = state.oracleReport
+    var showAnalisis by remember { mutableStateOf(false) }
     var showMetodosDetalle by remember { mutableStateOf(false) }
     var showAudit15 by remember { mutableStateOf(false) }
     var showSesgo by remember { mutableStateOf(false) }
@@ -103,35 +109,26 @@ fun OracleCrossScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header + Jurisdiction + Pool Size Switchers
+        // Header + 5-Lottery Switcher + Pool Size Switcher
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Oráculo Evolutivo v9",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "Auto-aprendizaje diario con Fixed-Share Hedge + Softmax SGD. Cada nuevo sorteo oficial recalibra los pesos automáticamente.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Jurisdiccion.entries.forEach { jur ->
-                            val selected = state.selectedJurisdiccion == jur
-                            FilterChip(
-                                selected = selected,
-                                onClick = { viewModel.selectJurisdiccion(jur) },
-                                label = { Text(jur.label, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
-                                colors = chipColors
-                            )
-                        }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Oráculo",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = "5 quinielas · Solo números",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf(5, 8, 10).forEach { sz ->
@@ -143,6 +140,20 @@ fun OracleCrossScreen(
                                 colors = chipColors
                             )
                         }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Jurisdiccion.entries.forEach { jur ->
+                        val selected = state.selectedJurisdiccion == jur
+                        FilterChip(
+                            selected = selected,
+                            onClick = { viewModel.selectJurisdiccion(jur) },
+                            label = { Text(jur.label, fontSize = 12.sp, maxLines = 1, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
+                            colors = chipColors
+                        )
                     }
                 }
             }
@@ -179,13 +190,13 @@ fun OracleCrossScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "ORÁCULO EVOLUTIVO v9 · ${report.jurisdiccion.label.uppercase(Locale.US)}",
+                            text = "${report.jurisdiccion.label.uppercase(Locale.US)} · ${report.poolSize} NÚMEROS",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Auto-actualizado · ${report.totalSorteosAnalizados} sort. hasta ${report.ultimoFechaIso.takeLast(5)} (${report.ultimoTurnoLabel})",
+                            text = "Último: ${report.ultimoFechaIso.takeLast(5)} · ${report.ultimoTurnoLabel}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -223,7 +234,7 @@ fun OracleCrossScreen(
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
-                        onClick = { copyText("Oráculo Evolutivo v9", report.consensoPicks.joinToString(" - ")) },
+                        onClick = { copyText("Oráculo ${report.jurisdiccion.label}", report.consensoPicks.joinToString(" - ")) },
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -254,6 +265,99 @@ fun OracleCrossScreen(
             }
         }
 
+        // 1b. Resumen compacto: SOLO los números de las 5 quinielas
+        if (report.resumen5Quinielas.isNotEmpty()) {
+            item {
+                GlassCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Las 5 quinielas",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "${report.poolSize} números c/u",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        report.resumen5Quinielas.forEach { qp ->
+                            val isActive = qp.jurisdiccion == state.selectedJurisdiccion
+                            Surface(
+                                onClick = { viewModel.selectJurisdiccion(qp.jurisdiccion) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isActive) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = qp.jurisdiccion.label,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
+                                            color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = qp.ultimoTurnoLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        qp.numeros.forEach { num ->
+                                            GoldNumberPill(number = num, size = 34.dp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Toggle discreto: oculta todos los cálculos y auditorías por defecto
+        item {
+            OutlinedButton(
+                onClick = { showAnalisis = !showAnalisis },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = if (showAnalisis) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(if (showAnalisis) "Ocultar análisis y auditoría" else "Ver análisis y auditoría")
+            }
+        }
+
+        if (showAnalisis) {
         // 2. Dual-Lottery Summary (Ciudad + Provincia)
         report.dualSummary?.let { dual ->
             item {
@@ -716,6 +820,8 @@ fun OracleCrossScreen(
                     }
                 }
             }
+        }
+
         }
 
         item { ResponsibleGamingFooter() }

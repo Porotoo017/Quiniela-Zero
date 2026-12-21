@@ -426,6 +426,18 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
                         val finalOracle = if (rawOracle != null) {
                             val preSummary = withContext(Dispatchers.IO) {
                                 runCatching {
+                                    rawOracle.resumen5Quinielas.forEach { qp ->
+                                        if (qp.jurisdiccion != jur) {
+                                            oraclePredictionStore.recordAndEvaluate(
+                                                allDraws = draws,
+                                                jurisdiccion = qp.jurisdiccion,
+                                                poolSize = pSize,
+                                                baseFechaIso = qp.ultimoFechaIso,
+                                                baseTurnoLabel = qp.ultimoTurnoLabel,
+                                                picks = qp.numeros
+                                            )
+                                        }
+                                    }
                                     oraclePredictionStore.recordAndEvaluate(
                                         allDraws = draws,
                                         jurisdiccion = jur,

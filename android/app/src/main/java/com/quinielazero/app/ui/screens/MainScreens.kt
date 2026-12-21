@@ -651,11 +651,94 @@ fun EstimacionesScreen(
             }
         }
 
+        // 1b. Resumen rápido: las 5 quinielas + Quiniela Plus (solo números)
+        val quick5 = state.oracleReport?.resumen5Quinielas.orEmpty()
+        if (quick5.isNotEmpty() || plusSugeridos.isNotEmpty()) {
+            item {
+                GlassCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Números para salir",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        TextButton(onClick = { onNavigateToTab(AppTab.ORACLE) }) {
+                            Text("Ver Oráculo", fontSize = 12.sp)
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        quick5.forEach { qp ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (qp.jurisdiccion == state.selectedJurisdiccion)
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                        else
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                                    )
+                                    .clickable { viewModel.selectJurisdiccion(qp.jurisdiccion) }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = qp.jurisdiccion.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (qp.jurisdiccion == state.selectedJurisdiccion) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (qp.jurisdiccion == state.selectedJurisdiccion) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = qp.numeros.joinToString("  "),
+                                    style = NumericCellStyle,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        if (plusSugeridos.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f))
+                                    .clickable { onNavigateToTab(AppTab.PLUS) }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Plus (8)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                                Text(
+                                    text = plusSugeridos.joinToString(" "),
+                                    style = NumericCellStyle,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // 2. Simple Controls (clean single card, zero noise)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Jurisdiccion.entries.forEach { jur ->
@@ -665,7 +748,7 @@ fun EstimacionesScreen(
                             onClick = { viewModel.selectJurisdiccion(jur) },
                             label = { Text(jur.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, maxLines = 1) },
                             colors = appChipColors(),
-                            modifier = Modifier.weight(1f).heightIn(min = 42.dp)
+                            modifier = Modifier.heightIn(min = 42.dp)
                         )
                     }
                 }
@@ -1281,7 +1364,7 @@ fun HistorialScreen(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(selected = filterJur == null, onClick = { filterJur = null }, label = { Text("Ambas", maxLines = 1) }, colors = appChipColors(), modifier = Modifier.heightIn(min = 44.dp))
+                FilterChip(selected = filterJur == null, onClick = { filterJur = null }, label = { Text("Todas", maxLines = 1) }, colors = appChipColors(), modifier = Modifier.heightIn(min = 44.dp))
                 Jurisdiccion.entries.forEach { j ->
                     FilterChip(selected = filterJur == j, onClick = { filterJur = j }, label = { Text(j.label, maxLines = 1) }, colors = appChipColors(), modifier = Modifier.heightIn(min = 44.dp))
                 }

@@ -23,11 +23,17 @@ class SorteoCalendarProvider(
 ) {
     private val weekdayTurns: MutableMap<Jurisdiccion, List<TurnoSorteo>> = mutableMapOf(
         Jurisdiccion.PROVINCIA to TurnoSorteo.entries.toList(),
-        Jurisdiccion.CIUDAD to TurnoSorteo.entries.toList()
+        Jurisdiccion.CIUDAD to TurnoSorteo.entries.toList(),
+        Jurisdiccion.SANTA_FE to TurnoSorteo.entries.toList(),
+        Jurisdiccion.CORDOBA to TurnoSorteo.entries.toList(),
+        Jurisdiccion.MONTEVIDEO to listOf(TurnoSorteo.VESPERTINA, TurnoSorteo.NOCTURNA)
     )
     private val saturdayTurns: MutableMap<Jurisdiccion, List<TurnoSorteo>> = mutableMapOf(
         Jurisdiccion.PROVINCIA to TurnoSorteo.entries.toList(),
-        Jurisdiccion.CIUDAD to TurnoSorteo.entries.toList()
+        Jurisdiccion.CIUDAD to TurnoSorteo.entries.toList(),
+        Jurisdiccion.SANTA_FE to TurnoSorteo.entries.toList(),
+        Jurisdiccion.CORDOBA to TurnoSorteo.entries.toList(),
+        Jurisdiccion.MONTEVIDEO to listOf(TurnoSorteo.NOCTURNA)
     )
 
     @Volatile
