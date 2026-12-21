@@ -540,15 +540,14 @@ class QuinielaZeroTests {
         assertTrue(pa.backtest.tiene4Digitos)
         assertEquals(5, pa.backtest.distribucionAciertos.size)
         assertTrue(pa.backtest.ultimosVerificados.isNotEmpty())
-        assertEquals(2, pa.sistemasRueda.size)
-        val w3 = pa.sistemasRueda[0]
-        assertEquals(3, w3.cantidadBoletas)
-        assertEquals(24, w3.numerosUnicos)
-        assertEquals(24, w3.boletas.flatten().distinct().size)
-        val w4 = pa.sistemasRueda[1]
-        assertEquals(4, w4.cantidadBoletas)
-        assertEquals(32, w4.numerosUnicos)
-        assertEquals(32, w4.boletas.flatten().distinct().size)
+        assertEquals(5, pa.sistemasRueda.size)
+        val expectedCounts = listOf(3, 4, 5, 6, 8)
+        expectedCounts.forEachIndexed { idx, nb ->
+            val w = pa.sistemasRueda[idx]
+            assertEquals(nb, w.cantidadBoletas)
+            assertEquals(nb * 8, w.numerosUnicos)
+            assertEquals(nb * 8, w.boletas.flatten().distinct().size)
+        }
     }
 
     @Test
