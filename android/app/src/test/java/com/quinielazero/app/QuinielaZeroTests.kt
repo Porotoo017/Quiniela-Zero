@@ -613,6 +613,57 @@ class QuinielaZeroTests {
         assertTrue(report.cruceOpuesta != null)
         assertTrue(report.seguidoresUltimaCabeza.isNotEmpty())
     }
+
+    @Test
+    fun v8_oracle_maestro_hedge_pool_sizes_and_bias_diagnostics() {
+        val draws = ArrayList<SorteoDomain>()
+        val start = LocalDate.of(2026, 1, 1)
+        val turnos = listOf(TurnoSorteo.LA_PREVIA, TurnoSorteo.PRIMERA, TurnoSorteo.MATUTINA, TurnoSorteo.VESPERTINA, TurnoSorteo.NOCTURNA)
+        var seed = 23
+        for (day in 0 until 25) {
+            val f = start.plusDays(day.toLong()).toString()
+            for (t in turnos) {
+                seed = (seed * 37 + 11) % 100
+                val c1 = "%02d".format(seed)
+                seed = (seed * 29 + 19) % 100
+                val c2 = "%02d".format(seed)
+                draws.add(
+                    SorteoDomain(
+                        loteria = Jurisdiccion.CIUDAD,
+                        fechaIso = f,
+                        turno = t,
+                        numeros = List(20) { idx -> if (idx == 0) "12$c1" else "%04d".format((idx * 103 + seed) % 10000) },
+                        estado = EstadoVerificacion.VERIFICADO
+                    )
+                )
+                draws.add(
+                    SorteoDomain(
+                        loteria = Jurisdiccion.PROVINCIA,
+                        fechaIso = f,
+                        turno = t,
+                        numeros = List(20) { idx -> if (idx == 0) "34$c2" else "%04d".format((idx * 109 + seed) % 10000) },
+                        estado = EstadoVerificacion.VERIFICADO
+                    )
+                )
+            }
+        }
+
+        for (k in listOf(5, 8, 10)) {
+            val rep = OracleCrossEngine.analyze(draws, Jurisdiccion.CIUDAD, LocalDate.of(2026, 12, 20), poolSize = k)
+            assertTrue(rep != null)
+            rep!!
+            assertEquals(k, rep.poolSize)
+            assertEquals(k, rep.consensoPicks.distinct().size)
+            assertTrue(rep.picksPorMetodo.size >= 13)
+            assertTrue(rep.pesosAdaptativos.isNotEmpty())
+            assertTrue(rep.ultimos15.size == 15)
+            assertTrue(rep.dualSummary != null)
+            assertEquals(k, rep.dualSummary!!.poolSize)
+            assertTrue(rep.diagnosticoSesgo.pValueCabeza in 0.0..1.0)
+            assertTrue(rep.diagnosticoSesgo.pValueDecena in 0.0..1.0)
+            assertTrue(rep.diagnosticoSesgo.pValueUnidad in 0.0..1.0)
+        }
+    }
 }
 
 private class FakeSorteoDao : SorteoDao {

@@ -1132,7 +1132,7 @@ fun EstimacionesScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Pirámide, Cruceta, Seguidores y cruce C↔P",
+                                    text = "Hedge adaptativo, Arrastre Top-5, Cruceta y cruce C↔P",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

@@ -127,6 +127,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     private val statResult = MutableStateFlow<ResultadoEstadistico?>(null)
     private val oppositeResult = MutableStateFlow<ResultadoEstadistico?>(null)
     private val oracleResult = MutableStateFlow<OracleReport?>(null)
+    private val oraclePoolSize = MutableStateFlow(5)
     private var lastAutoSyncMillis: Long = 0L
 
     // Flujos exclusivos del módulo Quiniela Plus
@@ -371,9 +372,15 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
             // Sincronización de red en segundo plano sin bloquear el arranque local
             refreshFromSources(includeDirectScrape = true)
 
-            combine(drawsFlow, selectedJurisdiccion, selectedVentana, configState) { draws, jur, win, cfg ->
-                Quad(draws, jur, win, cfg)
-            }.conflate().collect { (draws, jur, win, cfg) ->
+            combine(drawsFlow, selectedJurisdiccion, selectedVentana, configState, oraclePoolSize) { draws, jur, win, cfg, pSize ->
+                arrayOf<Any>(draws, jur, win, cfg, pSize)
+            }.conflate().collect { arr ->
+                @Suppress("UNCHECKED_CAST")
+                val draws = arr[0] as List<SorteoDomain>
+                val jur = arr[1] as Jurisdiccion
+                val win = arr[2] as VentanaAnalisis
+                val cfg = arr[3] as ConfiguracionApp
+                val pSize = arr[4] as Int
                 withContext(Dispatchers.Default) {
                     calendarProvider.updateHolidayConfig(cfg.holidayMode, cfg.holidayDates)
                     calendarProvider.calibrateFromHistory(draws)
@@ -407,7 +414,8 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
                             OracleCrossEngine.analyze(
                                 allDraws = draws,
                                 jurisdiccion = jur,
-                                today = calendarProvider.todayArgentina()
+                                today = calendarProvider.todayArgentina(),
+                                poolSize = pSize
                             )
                         }
                         statResult.value = mainJob.await()
@@ -521,6 +529,10 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
 
     fun selectJurisdiccion(jur: Jurisdiccion) {
         selectedJurisdiccion.value = jur
+    }
+
+    fun selectOraclePoolSize(size: Int) {
+        oraclePoolSize.value = size.coerceIn(5, 10)
     }
 
     fun selectVentana(win: VentanaAnalisis) {

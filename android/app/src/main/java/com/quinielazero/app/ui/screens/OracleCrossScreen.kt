@@ -34,6 +34,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
@@ -81,6 +82,8 @@ fun OracleCrossScreen(
     val scope = rememberCoroutineScope()
     val report = state.oracleReport
     var showMetodosDetalle by remember { mutableStateOf(false) }
+    var showAudit15 by remember { mutableStateOf(false) }
+    var showSesgo by remember { mutableStateOf(false) }
 
     fun copyText(label: String, text: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -88,42 +91,58 @@ fun OracleCrossScreen(
         scope.launch { snackbarHostState.showSnackbar("Copiado: $text") }
     }
 
+    val chipColors = FilterChipDefaults.filterChipColors(
+        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+        labelColor = MaterialTheme.colorScheme.onSurface,
+        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+        selectedLabelColor = MaterialTheme.colorScheme.primary
+    )
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header + Jurisdiction Switcher
+        // Header + Jurisdiction + Pool Size Switchers
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Oráculo y Cruce de Datos",
+                    text = "Oráculo Maestro v8 · Cruce Real",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Cruza métodos clásicos (Pirámide, Cruceta, Espejos, Jaladores) con tus sorteos reales para ver qué números coinciden y cuál acertó más a la cabeza.",
+                    text = "Optimizado con Hedge Adaptativo + Arrastre Top-5 + Pulso 24d + Seguidores + Balance C↔P, auditado sobre ambas mitades del historial.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Jurisdiccion.entries.forEach { jur ->
-                        val selected = state.selectedJurisdiccion == jur
-                        FilterChip(
-                            selected = selected,
-                            onClick = { viewModel.selectJurisdiccion(jur) },
-                            label = { Text(jur.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                                labelColor = MaterialTheme.colorScheme.onSurface,
-                                selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                                selectedLabelColor = MaterialTheme.colorScheme.primary
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Jurisdiccion.entries.forEach { jur ->
+                            val selected = state.selectedJurisdiccion == jur
+                            FilterChip(
+                                selected = selected,
+                                onClick = { viewModel.selectJurisdiccion(jur) },
+                                label = { Text(jur.label, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
+                                colors = chipColors
                             )
-                        )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(5, 8, 10).forEach { sz ->
+                            val selected = (report?.poolSize ?: 5) == sz
+                            FilterChip(
+                                selected = selected,
+                                onClick = { viewModel.selectOraclePoolSize(sz) },
+                                label = { Text("$sz n°", fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
+                                colors = chipColors
+                            )
+                        }
                     }
                 }
             }
@@ -141,7 +160,7 @@ fun OracleCrossScreen(
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
                             Text(
-                                text = "Calculando cruce sobre historial oficial...",
+                                text = "Calibrando Oráculo Maestro en Ciudad y Provincia...",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -152,7 +171,7 @@ fun OracleCrossScreen(
             return@LazyColumn
         }
 
-        // 1. HERO: Consenso Oráculo (Top 5)
+        // 1. HERO: Oráculo Maestro v8
         item {
             GlassCard(highlightBorder = true) {
                 Row(
@@ -162,7 +181,7 @@ fun OracleCrossScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "CONSENSO ORÁCULO · ${report.jurisdiccion.label.uppercase(Locale.US)}",
+                            text = "ORÁCULO MAESTRO v8 · ${report.jurisdiccion.label.uppercase(Locale.US)}",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
@@ -188,13 +207,25 @@ fun OracleCrossScreen(
 
                 Spacer(Modifier.height(12.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    report.consensoPicks.forEach { n ->
-                        GoldNumberPill(number = n, size = 50.dp)
+                if (report.consensoPicks.size <= 5) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        report.consensoPicks.forEach { n ->
+                            GoldNumberPill(number = n, size = 50.dp)
+                        }
+                    }
+                } else {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        report.consensoPicks.forEach { n ->
+                            GoldNumberPill(number = n, size = 44.dp)
+                        }
                     }
                 }
 
@@ -205,7 +236,7 @@ fun OracleCrossScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { copyText("Consenso Oráculo", report.consensoPicks.joinToString(" - ")) },
+                        onClick = { copyText("Oráculo Maestro v8", report.consensoPicks.joinToString(" - ")) },
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -236,41 +267,146 @@ fun OracleCrossScreen(
             }
         }
 
-        // 2. Números en Coincidencia (Cruce de Métodos)
+        // 2. Dual-Lottery Summary (Ciudad + Provincia Combined Weekly Reality!)
+        report.dualSummary?.let { dual ->
+            item {
+                GlassCard {
+                    Text(
+                        text = "Rendimiento real · Ciudad + Provincia (${dual.poolSize} n°)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Medido sobre ${dual.evaluadosTotal} sorteos y ${dual.semanasCompletas} semanas completas (sin datos futuros).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DualStatTile(
+                            label = "Combinado",
+                            value = String.format(Locale.US, "%.2f%%", dual.pctCombinado),
+                            sub = "Azar ${String.format(Locale.US, "%.2f%%", dual.pctAzar)}",
+                            highlight = dual.pctCombinado > dual.pctAzar,
+                            modifier = Modifier.weight(1f)
+                        )
+                        DualStatTile(
+                            label = "Cab./sem",
+                            value = String.format(Locale.US, "%.2f", dual.cabPorSemana),
+                            sub = "Azar ${String.format(Locale.US, "%.2f", dual.azarCabPorSemana)}",
+                            highlight = dual.cabPorSemana > dual.azarCabPorSemana,
+                            modifier = Modifier.weight(1f)
+                        )
+                        DualStatTile(
+                            label = "Ciu / Prov",
+                            value = "${String.format(Locale.US, "%.1f", dual.ciudadPct)}%",
+                            sub = "Prov ${String.format(Locale.US, "%.1f", dual.provinciaPct)}%",
+                            highlight = dual.ciudadPct > dual.pctAzar && dual.provinciaPct > dual.pctAzar,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        WeeklyHitPill("3+ /sem", dual.pctSemanas3Plus)
+                        WeeklyHitPill("4+ /sem", dual.pctSemanas4Plus)
+                        WeeklyHitPill("5+ /sem", dual.pctSemanas5Plus)
+                    }
+                }
+            }
+        }
+
+        // 3. Adaptive Hedge Weights Card
+        item {
+            GlassCard {
+                Text(
+                    text = "Pesos adaptativos · Lo que mejor rindió",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Hedge v8 sube automáticamente el peso de los métodos que más acertaron en el pasado.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val maxW = report.pesosAdaptativos.maxOfOrNull { it.second }?.coerceAtLeast(1.0) ?: 1.0
+                    report.pesosAdaptativos.forEach { (nombre, pct) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = nombre,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.width(86.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            LinearProgressIndicator(
+                                progress = { (pct / maxW).toFloat().coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                            Text(
+                                text = String.format(Locale.US, "%.1f%%", pct),
+                                style = NumericCellStyle,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.width(42.dp),
+                                textAlign = TextAlign.End
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Números en Coincidencia
         item {
             GlassCard {
                 Text(
                     text = "Cruce de datos · Números en coincidencia",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Elegidos al mismo tiempo por 2 o más métodos sobre ${report.totalSorteosAnalizados} sorteos.",
+                    text = "Elegidos a la vez por 2 o más expertos base (${report.totalSorteosAnalizados} sorteos).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(10.dp))
                 if (report.coincidencias.isEmpty()) {
                     Text(
-                        text = "Hoy los métodos quedaron muy dispersos; usá el Consenso de arriba.",
+                        text = "Métodos dispersos hoy; usá el Oráculo Maestro de arriba.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        report.coincidencias.take(7).forEachIndexed { idx, item ->
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        report.coincidencias.take(7).forEach { item ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f))
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .size(36.dp)
                                         .clip(CircleShape)
                                         .background(
                                             if (item.votos >= 3) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
@@ -283,13 +419,7 @@ fun OracleCrossScreen(
                                         ),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = item.numero,
-                                        style = NumericCellStyle,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
+                                    Text(item.numero, style = NumericCellStyle, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 }
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -325,21 +455,9 @@ fun OracleCrossScreen(
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = "${item.salidasCabeza} cab.",
-                                        style = NumericCellStyle,
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "at. ${item.atrasoCabeza}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Text("${item.salidasCabeza} cab.", style = NumericCellStyle, fontSize = 11.sp)
+                                    Text("at. ${item.atrasoCabeza}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                            }
-                            if (idx < report.coincidencias.take(7).lastIndex) {
-                                // Compact separation via spacedBy
                             }
                         }
                     }
@@ -347,58 +465,59 @@ fun OracleCrossScreen(
             }
         }
 
-        // 3. REAL OUT-OF-SAMPLE BACKTEST TABLE (Brutally Honest!)
+        // 5. Ranking Real con Doble Verificación (1ª mitad vs 2ª mitad!)
         item {
             GlassCard {
                 Text(
-                    text = "¿Cuál acertó más a la cabeza?",
+                    text = "Ranking real · Doble verificación (${report.poolSize} n°)",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Auditoría real sorteo a sorteo (5 números, sin trampa ni datos futuros). Azar puro = 5,00% (3,0/sem en C+P).",
+                    text = "Azar = ${report.poolSize},00% (${String.format(Locale.US, "%.1f", report.azarCabPorSemana60)}/sem). Marca ✓2/2 cuando superó al azar en AMBAS mitades.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Método", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.8f))
-                    Text("% Cab.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.9f))
-                    Text("Aciertos", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.9f))
-                    Text("/sem C+P", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.9f))
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth().padding(bottom = 5.dp)) {
+                    Text("Método", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.7f))
+                    Text("Total", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
+                    Text("1ª / 2ª", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1.1f))
+                    Text("/sem", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.7f))
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
 
                 report.backtest.forEachIndexed { idx, row ->
-                    val aboveRandom = row.pctCabeza >= 5.0
-                    val pctColor = if (row.pctCabeza >= 5.4) VerifiedGreen
-                    else if (aboveRandom) MaterialTheme.colorScheme.secondary
+                    val above = row.pctCabeza >= report.poolSize.toDouble()
+                    val pctColor = if (row.ambasMitadesSobreAzar) VerifiedGreen
+                    else if (above) MaterialTheme.colorScheme.secondary
                     else MaterialTheme.colorScheme.onSurfaceVariant
 
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 7.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1.8f)) {
+                        Column(modifier = Modifier.weight(1.7f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "${idx + 1}. ${row.metodo.corto}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = if (idx <= 1) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (row.ambasMitadesSobreAzar) {
+                                    Text(
+                                        text = "✓2/2",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = VerifiedGreen,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 9.sp
+                                    )
+                                }
+                            }
                             Text(
-                                text = "${idx + 1}. ${row.metodo.corto}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "z ${String.format(Locale.US, "%+.2f", row.zScoreVsAzar)} · ${row.semanasCon3PlusEnUna}/${row.totalSemanas} sem 3+ (1 lot.)",
+                                text = "${row.aciertos}/${row.evaluados} · z ${String.format(Locale.US, "%+.2f", row.zScoreVsAzar)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 10.sp
@@ -407,36 +526,36 @@ fun OracleCrossScreen(
                         Text(
                             text = String.format(Locale.US, "%.2f%%", row.pctCabeza),
                             style = NumericCellStyle,
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = pctColor,
                             textAlign = TextAlign.End,
-                            modifier = Modifier.weight(0.9f)
+                            modifier = Modifier.weight(0.8f)
                         )
                         Text(
-                            text = "${row.aciertos}/${row.evaluados}",
+                            text = "${String.format(Locale.US, "%.1f", row.pctMitad1)} / ${String.format(Locale.US, "%.1f", row.pctMitad2)}",
                             style = NumericCellStyle,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.End,
-                            modifier = Modifier.weight(0.9f)
+                            modifier = Modifier.weight(1.1f)
                         )
                         Text(
                             text = String.format(Locale.US, "%.2f", row.cabPorSemana60),
                             style = NumericCellStyle,
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (row.cabPorSemana60 >= 3.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (row.cabPorSemana60 > report.azarCabPorSemana60) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.End,
-                            modifier = Modifier.weight(0.9f)
+                            modifier = Modifier.weight(0.7f)
                         )
                     }
                     if (idx < report.backtest.lastIndex) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
@@ -452,57 +571,132 @@ fun OracleCrossScreen(
             }
         }
 
-        // 4. Visual Cruceta & Pirámide Cards
-        item {
-            CrucetaCard(report.cruceta)
-        }
-        item {
-            PiramideCard(report.piramide)
-        }
-
-        // 5. Seguidores + Espejos/Jaladores
+        // 6. Collapsible Live Audit: Últimos 15 sorteos
         item {
             GlassCard {
-                Text(
-                    text = "Seguidores de la última cabeza (${report.ultimaCabeza})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Qué números salieron más veces en el sorteo siguiente cuando cayó el ${report.ultimaCabeza}.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                val hits15 = report.ultimos15.count { it.acertoMaestro }
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { showAudit15 = !showAudit15 },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    report.seguidoresUltimaCabeza.forEach { seg ->
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
-                        ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Control en vivo · Últimos 15 sorteos", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Maestro v8 acertó $hits15 de ${report.ultimos15.size} cabezas recientes",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (hits15 > 0) VerifiedGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = if (showAudit15) "Ocultar" else "Ver",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+                AnimatedVisibility(visible = showAudit15) {
+                    Column(modifier = Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                        report.ultimos15.forEach { au ->
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(seg.numero, style = NumericDisplayStyle, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary)
                                 Text(
-                                    text = "${seg.veces}x (${String.format(Locale.US, "%.0f%%", seg.pct)})",
+                                    text = "${au.fechaIso.takeLast(5)} ${au.turnoLabel.take(4)}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.width(74.dp)
+                                )
+                                Text(
+                                    text = "Cab. ${au.cabezaReal}",
+                                    style = NumericCellStyle,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (au.acertoMaestro) VerifiedGreen else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.width(64.dp)
+                                )
+                                Text(
+                                    text = au.pronostico.take(5).joinToString("·"),
+                                    style = NumericCellStyle,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                    textAlign = TextAlign.End
+                                )
+                                Text(
+                                    text = if (au.acertoMaestro) " ✓" else if (au.acertoArrastre) " •" else "  ",
+                                    color = if (au.acertoMaestro) VerifiedGreen else MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
                                 )
                             }
                         }
                     }
                 }
+            }
+        }
 
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 12.dp),
-                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+        // 7. Visual Cruceta & Pirámide Cards
+        item { CrucetaCard(report.cruceta) }
+        item { PiramideCard(report.piramide) }
+
+        // 8. Arrastre Top-5 + Seguidores + Espejos/Jaladores
+        item {
+            GlassCard {
+                Text(
+                    text = "Arrastre Top-5 del último sorteo",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
                 )
+                Text(
+                    text = "Primeros 5 premios (n1..n5) de ${report.ultimoTurnoLabel} · tasa real histórica: ${String.format(Locale.US, "%.2f%%", report.diagnosticoSesgo.arrastreTop5Pct)}.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    report.arrastreTop5Ultimo.forEach { n ->
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                            modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), CircleShape)
+                        ) {
+                            Text(n, style = NumericCellStyle, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                        }
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+
+                Text(
+                    text = "Seguidores de la última cabeza (${report.ultimaCabeza})",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    report.seguidoresUltimaCabeza.forEach { seg ->
+                        Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(seg.numero, style = NumericDisplayStyle, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
+                                Text("${seg.veces}x (${String.format(Locale.US, "%.0f%%", seg.pct)})", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
 
                 Text(
                     text = "Espejos y Jaladores de ${report.espejos.cabezaBase}",
@@ -510,10 +704,7 @@ fun OracleCrossScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     OracleMiniChip("Invertido", report.espejos.invertido)
                     OracleMiniChip("Espejo", report.espejos.espejo)
                     OracleMiniChip("+25", report.espejos.jaladores25.getOrElse(0) { "--" })
@@ -523,15 +714,11 @@ fun OracleCrossScreen(
             }
         }
 
-        // 6. Cruce Ciudad ↔ Provincia
+        // 9. Cruce Ciudad ↔ Provincia
         report.cruceOpuesta?.let { cruce ->
             item {
                 GlassCard {
-                    Text(
-                        text = "Cruce Ciudad ↔ Provincia",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("Cruce Ciudad ↔ Provincia", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
                         text = "Última de ${cruce.loteriaOpuestaLabel}: ${cruce.cabezaOpuesta} (${cruce.turnoLabel} · ${cruce.fechaIso})",
                         style = MaterialTheme.typography.bodySmall,
@@ -547,12 +734,7 @@ fun OracleCrossScreen(
                                 color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f),
                                 modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f), CircleShape)
                             ) {
-                                Text(
-                                    text = d,
-                                    style = NumericCellStyle,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
+                                Text(d, style = NumericCellStyle, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                             }
                         }
                     }
@@ -561,17 +743,8 @@ fun OracleCrossScreen(
                     Spacer(Modifier.height(4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         cruce.comunesSalidores.forEach { d ->
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant
-                            ) {
-                                Text(
-                                    text = d,
-                                    style = NumericCellStyle,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                )
+                            Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                                Text(d, style = NumericCellStyle, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
                             }
                         }
                     }
@@ -579,47 +752,24 @@ fun OracleCrossScreen(
             }
         }
 
-        // 7. Salidores & Atrasados a la Cabeza side-by-side
+        // 10. Salidores & Atrasados side-by-side
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 GlassCard(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Salidores Cab.",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Text("Salidores Cab.", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(6.dp))
                     report.topSalidoresCabeza.take(6).forEach { (num, cnt) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 2.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(num, style = NumericCellStyle, fontWeight = FontWeight.Bold)
                             Text("$cnt veces", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
                 GlassCard(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Atrasados Cab.",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
+                    Text("Atrasados Cab.", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
                     Spacer(Modifier.height(6.dp))
                     report.topAtrasadosCabeza.take(6).forEach { (num, gap) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 2.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(num, style = NumericCellStyle, fontWeight = FontWeight.Bold)
                             Text("$gap sort.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -628,21 +778,55 @@ fun OracleCrossScreen(
             }
         }
 
-        // 8. Collapsible full breakdown by method
+        // 11. Collapsible Bias Diagnostic (Chi² + p-values)
         item {
             GlassCard {
+                val b = report.diagnosticoSesgo
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showMetodosDetalle = !showMetodosDetalle }
-                        .padding(vertical = 2.dp),
+                    modifier = Modifier.fillMaxWidth().clickable { showSesgo = !showSesgo },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Ver los 8 métodos completos", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("Diagnóstico estadístico de sesgo (Chi²)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Text(
-                            text = if (showMetodosDetalle) "Tocar para ocultar" else "Lista exacta de los 5 números de cada oráculo",
+                            text = "Comprueba si ${report.jurisdiccion.label} se desvía del azar puro",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = if (showSesgo) "Ocultar" else "Abrir",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+                AnimatedVisibility(visible = showSesgo) {
+                    Column(modifier = Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                        BiasRow("Cabeza 00–99 (esp. 99)", String.format(Locale.US, "χ² %.1f  (p=%.3f)", b.chi2Cabeza, b.pValueCabeza), b.pValueCabeza < 0.05)
+                        BiasRow("Decenas 0–9 (esp. 9)", String.format(Locale.US, "χ² %.1f  (p=%.3f)", b.chi2Decena, b.pValueDecena), b.pValueDecena < 0.05)
+                        BiasRow("Unidades 0–9 (esp. 9)", String.format(Locale.US, "χ² %.1f  (p=%.3f)", b.chi2Unidad, b.pValueUnidad), b.pValueUnidad < 0.05)
+                        BiasRow("Repetición exacta (azar 1,00%)", String.format(Locale.US, "%.2f%%", b.repeticionExactaPct), b.repeticionExactaPct > 1.15)
+                        BiasRow("Arrastre Top-5 (azar 4,90%)", String.format(Locale.US, "%.2f%%", b.arrastreTop5Pct), b.arrastreTop5Pct > 5.3)
+                    }
+                }
+            }
+        }
+
+        // 12. Collapsible full breakdown of all 13 methods
+        item {
+            GlassCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { showMetodosDetalle = !showMetodosDetalle },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Ver los ${report.picksPorMetodo.size} métodos completos", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (showMetodosDetalle) "Tocar para ocultar" else "Lista exacta de los ${report.poolSize} números de cada método",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -654,17 +838,12 @@ fun OracleCrossScreen(
                         color = MaterialTheme.colorScheme.secondary
                     )
                 }
-
                 AnimatedVisibility(visible = showMetodosDetalle) {
                     Column(modifier = Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                         report.picksPorMetodo.forEach { mp ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1.1f)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(mp.metodo.corto, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                                     Text(mp.detalle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
@@ -672,9 +851,7 @@ fun OracleCrossScreen(
                                     text = mp.numeros.joinToString(" · "),
                                     style = NumericCellStyle,
                                     fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    textAlign = TextAlign.End,
-                                    modifier = Modifier.weight(1.2f)
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -688,14 +865,65 @@ fun OracleCrossScreen(
 }
 
 @Composable
+private fun DualStatTile(
+    label: String,
+    value: String,
+    sub: String,
+    highlight: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+            Text(
+                text = value,
+                style = NumericDisplayStyle,
+                fontSize = 17.sp,
+                color = if (highlight) VerifiedGreen else MaterialTheme.colorScheme.onSurface
+            )
+            Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+private fun WeeklyHitPill(label: String, pct: Double) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+        Text(
+            text = String.format(Locale.US, "%.1f%%", pct),
+            style = NumericCellStyle,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+    }
+}
+
+@Composable
+private fun BiasRow(label: String, value: String, notable: Boolean) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = value,
+            style = NumericCellStyle,
+            fontSize = 11.sp,
+            fontWeight = if (notable) FontWeight.Bold else FontWeight.Normal,
+            color = if (notable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
 private fun OracleMiniChip(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
         Spacer(Modifier.height(2.dp))
-        Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant
-        ) {
+        Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
             Text(
                 text = value,
                 style = NumericDisplayStyle,
@@ -717,14 +945,10 @@ private fun CrucetaCard(cruceta: CrucetaDiagram) {
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("Cruceta del Día", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    text = "Fecha ${cruceta.fechaIso.takeLast(5)} + cabeza ${cruceta.cabezaBase}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text("Fecha ${cruceta.fechaIso.takeLast(5)} + cabeza ${cruceta.cabezaBase}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(
-                text = cruceta.pares.joinToString(" · "),
+                text = cruceta.pares.take(5).joinToString(" · "),
                 style = NumericCellStyle,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
@@ -732,34 +956,22 @@ private fun CrucetaCard(cruceta: CrucetaDiagram) {
             )
         }
         Spacer(Modifier.height(10.dp))
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                CrossEmptyCell()
-                CrossDigitCell(cruceta.top, false)
-                CrossEmptyCell()
+                CrossEmptyCell(); CrossDigitCell(cruceta.top, false); CrossEmptyCell()
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                CrossDigitCell(cruceta.left, false)
-                CrossDigitCell(cruceta.center, true)
-                CrossDigitCell(cruceta.right, false)
+                CrossDigitCell(cruceta.left, false); CrossDigitCell(cruceta.center, true); CrossDigitCell(cruceta.right, false)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                CrossEmptyCell()
-                CrossDigitCell(cruceta.bottom, false)
-                CrossEmptyCell()
+                CrossEmptyCell(); CrossDigitCell(cruceta.bottom, false); CrossEmptyCell()
             }
         }
     }
 }
 
 @Composable
-private fun CrossEmptyCell() {
-    Box(modifier = Modifier.size(34.dp))
-}
+private fun CrossEmptyCell() { Box(modifier = Modifier.size(34.dp)) }
 
 @Composable
 private fun CrossDigitCell(digit: Int, highlight: Boolean) {
@@ -767,15 +979,8 @@ private fun CrossDigitCell(digit: Int, highlight: Boolean) {
         modifier = Modifier
             .size(34.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(
-                if (highlight) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
-                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
-            )
-            .border(
-                1.dp,
-                if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-                RoundedCornerShape(8.dp)
-            ),
+            .background(if (highlight) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+            .border(1.dp, if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(8.dp)),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -798,14 +1003,10 @@ private fun PiramideCard(piramide: PiramideDiagram) {
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("Pirámide de la Suerte", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    text = "Reducción suma mod 10 · base ${piramide.baseDigits.joinToString("")}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text("Reducción suma mod 10 · base ${piramide.baseDigits.joinToString("")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(
-                text = piramide.pares.joinToString(" · "),
+                text = piramide.pares.take(5).joinToString(" · "),
                 style = NumericCellStyle,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
@@ -813,11 +1014,7 @@ private fun PiramideCard(piramide: PiramideDiagram) {
             )
         }
         Spacer(Modifier.height(10.dp))
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             piramide.filas.forEachIndexed { rowIdx, row ->
                 val isApex = rowIdx == piramide.filas.lastIndex
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -826,15 +1023,8 @@ private fun PiramideCard(piramide: PiramideDiagram) {
                             modifier = Modifier
                                 .size(if (isApex) 28.dp else 24.dp)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(
-                                    if (isApex) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-                                )
-                                .border(
-                                    if (isApex) 1.dp else 0.5.dp,
-                                    if (isApex) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                    RoundedCornerShape(6.dp)
-                                ),
+                                .background(if (isApex) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                                .border(if (isApex) 1.dp else 0.5.dp, if (isApex) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(6.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
