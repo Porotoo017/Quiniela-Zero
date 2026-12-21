@@ -17,7 +17,7 @@ enum class OracleMetodo(
 ) {
     EVOLUTIVO_V9(
         "EVOLUTIVO_V9",
-        "Oráculo Evolutivo v9",
+        "Oráculo Calibrado v11",
         "Evolutivo v9",
         "Núcleo Fixed-Share Hedge (5 n°) + expansión Online Softmax SGD (6..10 n°), auto-actualizable en cada sorteo"
     ),
@@ -278,10 +278,10 @@ data class OracleReport(
 
 object OracleCrossEngine {
 
-    private const val FS_ETA = 0.65
-    private const val FS_SHARE = 0.02
-    private const val SGD_LR = 0.18
-    private const val SGD_L2 = 0.15
+    private const val FS_ETA = 0.22
+    private const val FS_SHARE = 0.04
+    private const val SGD_LR = 0.045
+    private const val SGD_L2 = 8.0
 
     private fun fmt2(n: Int): String = "%02d".format(((n % 100) + 100) % 100)
 
@@ -660,6 +660,9 @@ object OracleCrossEngine {
 
         val cabCount = IntArray(100)
         val oppCabCount = IntArray(100)
+        val oppAll20Ewma = DoubleArray(100)
+        val oppAmbos = Array(nOpp) { parseDrawAmbos(oppDraws[it]) }
+        val aCross = 1.0 - Math.pow(0.5, 1.0 / 40.0)
         val ew25 = DoubleArray(100)
         val ew80 = DoubleArray(100)
         val all20Ewma = DoubleArray(100)
@@ -730,6 +733,8 @@ object OracleCrossEngine {
                     (oppDateIso[oppPtr] == curIso && oppTurnOrd[oppPtr] < curOrd))) {
                 val oc = oppCabs[oppPtr]
                 oppCabCount[oc]++
+                for (n in 0 until 100) oppAll20Ewma[n] *= (1.0 - aCross)
+                for (ov in oppAmbos[oppPtr]) oppAll20Ewma[ov] += 0.05
                 lastOppCab = oc
                 oppPtr++
             }
@@ -809,25 +814,21 @@ object OracleCrossEngine {
                 for (n in 0 until 100) probs[n] *= invSum
                 val pickSgd = topKFromScores(probs, poolSize)
 
-                // 3. Oráculo Evolutivo v9: Top-5 = Fixed-Share core; Slots 6..K = Softmax SGD + diverse signals
-                val pickEvo = if (poolSize <= 5) {
-                    core5
-                } else {
-                    val zp = zNorm(probs)
-                    val zfs = zNorm(fsScore)
-                    for (n in 0 until 100) {
-                        expScore[n] = 0.35 * zp[n] + 0.20 * zfs[n] + 0.20 * zFeats[5][n] +
-                            0.10 * zFeats[2][n] + 0.08 * zFeats[3][n] + 0.07 * zFeats[7][n]
-                    }
-                    val expanded = topKFromScores(expScore, 30)
-                    val chosen = LinkedHashSet<Int>(poolSize)
-                    for (c in core5) chosen.add(c)
-                    for (c in expanded) {
-                        if (chosen.size >= poolSize) break
-                        chosen.add(c)
-                    }
-                    chosen.toIntArray()
+                // 3. Oráculo Calibrado v11: 8 señales estadísticas reales + cruce global 5Q + Softmax L2=8.0
+                val zp = zNorm(probs)
+                val zCross20 = zNorm(oppAll20Ewma)
+                for (n in 0 until 100) {
+                    expScore[n] = 0.24 * zFeats[5][n] +   // Arrastre Top-5
+                        0.20 * zFeats[6][n] +             // Arrastre 20p ponderado
+                        0.18 * zFeats[13][n] +            // Pulso 20p
+                        0.12 * zCross20[n] +              // Cruce global 5 quinielas (20p)
+                        0.08 * zFeats[2][n] +             // Pulso 16d
+                        0.06 * zFeats[1][n] +             // Pulso 5d
+                        0.05 * zFeats[3][n] +             // Seguidores Lag-1
+                        0.04 * zFeats[0][n] +             // Salidores (Dirichlet largo)
+                        0.03 * zp[n]                      // Softmax SGD regularizado (L2=8.0)
                 }
+                val pickEvo = topKFromScores(expScore, poolSize)
 
                 fun record(m: OracleMetodo, arr: IntArray): Boolean {
                     val idx = m.ordinal
@@ -991,24 +992,20 @@ object OracleCrossEngine {
         for (n in 0 until 100) probs[n] *= invS
         val liveSgd = topKFromScores(probs, poolSize)
 
-        val liveEvo = if (poolSize <= 5) {
-            liveCore5
-        } else {
-            val zp = zNorm(probs)
-            val zfs = zNorm(fsScore)
-            for (n in 0 until 100) {
-                expScore[n] = 0.35 * zp[n] + 0.20 * zfs[n] + 0.20 * liveZ[5][n] +
-                    0.10 * liveZ[2][n] + 0.08 * liveZ[3][n] + 0.07 * liveZ[7][n]
-            }
-            val expanded = topKFromScores(expScore, 30)
-            val chosen = LinkedHashSet<Int>(poolSize)
-            for (c in liveCore5) chosen.add(c)
-            for (c in expanded) {
-                if (chosen.size >= poolSize) break
-                chosen.add(c)
-            }
-            chosen.toIntArray()
+        val zpLive = zNorm(probs)
+        val zCross20Live = zNorm(oppAll20Ewma)
+        for (n in 0 until 100) {
+            expScore[n] = 0.24 * liveZ[5][n] +
+                0.20 * liveZ[6][n] +
+                0.18 * liveZ[13][n] +
+                0.12 * zCross20Live[n] +
+                0.08 * liveZ[2][n] +
+                0.06 * liveZ[1][n] +
+                0.05 * liveZ[3][n] +
+                0.04 * liveZ[0][n] +
+                0.03 * zpLive[n]
         }
+        val liveEvo = topKFromScores(expScore, poolSize)
 
         livePicks[OracleMetodo.EVOLUTIVO_V9] = liveEvo
         livePicks[OracleMetodo.FIXED_SHARE] = liveFs
@@ -1087,16 +1084,16 @@ object OracleCrossEngine {
         if (jurDrawsFull.size < 4) return null
 
         // Ventana amplia reciente (últimos 3500 sorteos) para máxima fluidez móvil con 39k+ datos reales
-        val jurDraws = if (jurDrawsFull.size > 3500) jurDrawsFull.takeLast(3500) else jurDrawsFull
+        val jurDraws = if (jurDrawsFull.size > 5000) jurDrawsFull.takeLast(5000) else jurDrawsFull
         val minFecha = jurDraws.first().fechaIso
 
         val oppJur = if (jurisdiccion == Jurisdiccion.PROVINCIA) Jurisdiccion.CIUDAD else Jurisdiccion.PROVINCIA
         val oppDrawsFull = allDraws
             .filter { it.loteria != jurisdiccion && it.fechaIso >= minFecha }
             .sortedWith(cmpDraw)
-        val oppDraws = if (oppDrawsFull.size > 6000) oppDrawsFull.takeLast(6000) else oppDrawsFull
+        val oppDraws = if (oppDrawsFull.size > 20000) oppDrawsFull.takeLast(20000) else oppDrawsFull
         val pairOppFull = byJur[oppJur].orEmpty()
-        val pairOpp = if (pairOppFull.size > 3500) pairOppFull.takeLast(3500) else pairOppFull
+        val pairOpp = if (pairOppFull.size > 5000) pairOppFull.takeLast(5000) else pairOppFull
 
         val main = runSingleLottery(jurDraws, oppDraws, jurisdiccion, k, today)
         val oppRes = if (pairOpp.size >= 4) runSingleLottery(pairOpp, jurDraws, oppJur, k, today) else null

@@ -870,7 +870,7 @@ object QuinielaPlusAnalyticsEngine {
     ): List<PlusSistemaRueda> {
         if (ranking.size < 32) return emptyList()
         val rankedInts = ranking.mapNotNull { it.numero.toIntOrNull() }
-        val result = ArrayList<PlusSistemaRueda>(2)
+        val result = ArrayList<PlusSistemaRueda>(5)
         val n = chronological.size
         val evalStart = if (n >= 80) 40 else n // backtest only if enough history
 
@@ -883,7 +883,8 @@ object QuinielaPlusAnalyticsEngine {
         }
         val cabArr = chronological.map { d -> d.numerosPlus.firstOrNull()?.toIntOrNull() ?: -1 }
 
-        for (nb in listOf(3, 4)) {
+        for (nb in listOf(3, 4, 5, 6, 8)) {
+            if (rankedInts.size < nb * 8) continue
             val wheelInts = selectDisjointWheel(rankedInts, nb)
             val allNums = wheelInts.flatten()
             val cov = approxCov(allNums)

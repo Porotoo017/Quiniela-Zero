@@ -68,8 +68,8 @@ jobs:
       - name: Publicar APK en GitHub Release (descarga directa 1 clic)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v10.0.0
-          name: Quiniela-Zero v10.0 (APK Android)
+          tag_name: v11.0.0
+          name: Quiniela-Zero v11.0 (APK Android)
           body: |
             Compilación automática verificada de **Quiniela-Zero**.
             - Incluye historial completo precargado de Provincia, Ciudad y Quiniela Plus + sincronización automática diaria.
