@@ -1132,7 +1132,7 @@ fun EstimacionesScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Hedge adaptativo, Arrastre Top-5, Cruceta y cruce C↔P",
+                                    text = "Auto-aprendizaje diario · Fixed-Share + Softmax SGD",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

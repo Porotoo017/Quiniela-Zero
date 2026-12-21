@@ -5,6 +5,7 @@ import com.quinielazero.app.core.model.QuinielaMeanings
 import com.quinielazero.app.core.model.SorteoDomain
 import java.time.LocalDate
 import java.time.temporal.WeekFields
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.sqrt
 
@@ -14,65 +15,89 @@ enum class OracleMetodo(
     val corto: String,
     val descripcion: String
 ) {
-    MAESTRO_V8(
-        "MAESTRO_V8",
-        "Oráculo Maestro v8",
-        "Maestro v8",
-        "Fusión continua de Hedge Adaptativo + Arrastre Top-5 + Pulso 24d + Seguidores + Balance C↔P"
+    EVOLUTIVO_V9(
+        "EVOLUTIVO_V9",
+        "Oráculo Evolutivo v9",
+        "Evolutivo v9",
+        "Núcleo Fixed-Share Hedge (5 n°) + expansión Online Softmax SGD (6..10 n°), auto-actualizable en cada sorteo"
     ),
-    HEDGE_V8(
-        "HEDGE_V8",
-        "Hedge Adaptativo",
-        "Hedge v8",
-        "Re-pondera dinámicamente los 11 expertos según su acierto real pasado (sin datos futuros)"
+    FIXED_SHARE(
+        "FIXED_SHARE",
+        "Fixed-Share Hedge",
+        "Fixed-Share",
+        "Re-pondera dinámicamente 14 expertos con mezcla de régimen para adaptarse rápido a cambios diarios"
+    ),
+    SOFTMAX_SGD(
+        "SOFTMAX_SGD",
+        "Softmax SGD Online",
+        "Softmax SGD",
+        "Modelo probabilístico multinomial entrenado sorteo a sorteo con AdaGrad + regularización L2"
     ),
     ARRASTRE_TOP5(
         "ARRASTRE_TOP5",
         "Arrastre Top-5",
         "Arrastre 5",
-        "Los primeros 5 premios (n1..n5) del sorteo anterior reforzados por pulso reciente"
+        "Primeros 5 premios (n1..n5) del sorteo inmediatamente anterior"
     ),
-    PULSO_MED(
-        "PULSO_MED",
-        "Pulso 24 días",
-        "Pulso 24d",
-        "EWMA de media vida ~120 sorteos (24 días) capturando rachas de mediano plazo"
+    ARRASTRE_20(
+        "ARRASTRE_20",
+        "Arrastre 20 Premios",
+        "Arrastre 20",
+        "Todos los premios del extracto anterior ponderados por posición"
+    ),
+    PULSO_20P(
+        "PULSO_20P",
+        "Pulso 20 Premios",
+        "Pulso 20p",
+        "EWMA reciente sobre los 20 premios completos (media vida ~30 sorteos)"
     ),
     PULSO_FAST(
         "PULSO_FAST",
         "Pulso 5 días",
         "Pulso 5d",
-        "EWMA rápida de media vida ~25 sorteos (5 días) para rachas cortas"
+        "EWMA rápida a la cabeza (media vida ~25 sorteos)"
+    ),
+    PULSO_MED(
+        "PULSO_MED",
+        "Pulso 16 días",
+        "Pulso 16d",
+        "EWMA media a la cabeza (media vida ~80 sorteos)"
     ),
     SALIDORES_CABEZA(
         "SALIDORES",
         "Salidores Cabeza",
         "Salidores",
-        "Los que más veces salieron al 1° premio con desempate por pulso reciente"
+        "Frecuencia histórica acumulada al 1° premio"
     ),
     SEGUIDORES(
         "SEGUIDORES",
-        "Seguidores de Cabeza",
+        "Seguidores Lag-1",
         "Seguidores",
-        "Números que históricamente salieron después de la última cabeza"
+        "Transición empírica directa desde la última cabeza"
+    ),
+    SEGUIDORES_LAG2(
+        "SEGUIDORES_2",
+        "Seguidores Lag-2",
+        "Seguidor -2",
+        "Transición empírica desde la anteúltima cabeza"
     ),
     ANTI_OPUESTA(
         "ANTI_OPUESTA",
         "Balance Ciudad ↔ Prov.",
         "Balance C↔P",
-        "Prioriza ambos con menor frecuencia acumulada en la lotería opuesta"
+        "Prioriza ambos menos frecuentes en la lotería opuesta"
     ),
     CRUCE_OPUESTA(
         "CRUCE_OP",
         "Cruce Ciudad ↔ Provincia",
         "Cruce C↔P",
-        "Última cabeza de la otra lotería + invertido, espejo y jaladores (+25/+50/+75)"
+        "Última cabeza opuesta + invertido, espejo y jaladores (+25/+50)"
     ),
     ATRASADOS_CABEZA(
         "ATRASADOS",
         "Atrasados Cabeza",
         "Atrasados",
-        "Los que llevan más sorteos sin salir al 1° premio"
+        "Mayor cantidad de sorteos sin salir a la cabeza"
     ),
     CRUCETA(
         "CRUCETA",
@@ -171,7 +196,7 @@ data class OracleDrawAuditItem(
     val turnoLabel: String,
     val cabezaReal: String,
     val pronostico: List<String>,
-    val acertoMaestro: Boolean,
+    val acertoEvolutivo: Boolean,
     val acertoArrastre: Boolean
 )
 
@@ -188,7 +213,8 @@ data class OracleDualWeeklySummary(
     val semanasCompletas: Int,
     val pctSemanas3Plus: Double,
     val pctSemanas4Plus: Double,
-    val pctSemanas5Plus: Double
+    val pctSemanas5Plus: Double,
+    val pctSemanas6Plus: Double
 )
 
 data class OracleBiasDiagnostic(
@@ -200,6 +226,14 @@ data class OracleBiasDiagnostic(
     val pValueUnidad: Double,
     val repeticionExactaPct: Double,
     val arrastreTop5Pct: Double
+)
+
+data class OraclePreDrawSummary(
+    val guardadas: Int = 0,
+    val verificadas: Int = 0,
+    val aciertos: Int = 0,
+    val pctAcierto: Double = 0.0,
+    val ultimasVerificadas: List<String> = emptyList()
 )
 
 data class OracleReport(
@@ -216,6 +250,7 @@ data class OracleReport(
     val picksPorMetodo: List<OracleMetodoPick>,
     val coincidencias: List<OracleCoincidencia>,
     val pesosAdaptativos: List<Pair<String, Double>>,
+    val pesosSoftmaxSgd: List<Pair<String, Double>>,
     val ultimos15: List<OracleDrawAuditItem>,
     val topSalidoresCabeza: List<Pair<String, Int>>,
     val topAtrasadosCabeza: List<Pair<String, Int>>,
@@ -227,11 +262,17 @@ data class OracleReport(
     val backtest: List<OracleBacktestRow>,
     val dualSummary: OracleDualWeeklySummary?,
     val diagnosticoSesgo: OracleBiasDiagnostic,
+    val preDrawSummary: OraclePreDrawSummary = OraclePreDrawSummary(),
     val azarCabPorSemana60: Double,
     val notaHonesta: String
 )
 
 object OracleCrossEngine {
+
+    private const val FS_ETA = 0.65
+    private const val FS_SHARE = 0.02
+    private const val SGD_LR = 0.18
+    private const val SGD_L2 = 0.15
 
     private fun fmt2(n: Int): String = "%02d".format(((n % 100) + 100) % 100)
 
@@ -412,7 +453,7 @@ object OracleCrossEngine {
 
     // Abramowitz & Stegun 7.1.26 approximation (error < 1.5e-7)
     private fun erfcApprox(x: Double): Double {
-        val ax = kotlin.math.abs(x)
+        val ax = abs(x)
         val t = 1.0 / (1.0 + 0.3275911 * ax)
         val poly = (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t
         val erf = 1.0 - poly * exp(-ax * ax)
@@ -424,11 +465,11 @@ object OracleCrossEngine {
         val k = counts.size
         val n = counts.sum().toDouble()
         if (n <= 0.0 || k <= 1) return 0.0 to 1.0
-        val exp = n / k.toDouble()
+        val expVal = n / k.toDouble()
         var chi2 = 0.0
         for (c in counts) {
-            val d = c - exp
-            chi2 += (d * d) / exp
+            val d = c - expVal
+            chi2 += (d * d) / expVal
         }
         val df = (k - 1).toDouble()
         val z = (Math.cbrt(chi2 / df) - (1.0 - 2.0 / (9.0 * df))) / sqrt(2.0 / (9.0 * df))
@@ -471,11 +512,39 @@ object OracleCrossEngine {
         return DoubleArray(100) { (vec[it] - mean) / denom }
     }
 
-    private fun fillScoreArrastre(prevNums: IntArray, ewmaMed: DoubleArray, out: DoubleArray) {
+    // Exact 14-expert order matching our verified Experiment Lab #3
+    private val baseExperts = listOf(
+        OracleMetodo.SALIDORES_CABEZA,  // 0
+        OracleMetodo.PULSO_FAST,        // 1 (ewma_25)
+        OracleMetodo.PULSO_MED,         // 2 (ewma_80)
+        OracleMetodo.SEGUIDORES,        // 3 (lag-1)
+        OracleMetodo.ATRASADOS_CABEZA,  // 4
+        OracleMetodo.ARRASTRE_TOP5,     // 5
+        OracleMetodo.ARRASTRE_20,       // 6
+        OracleMetodo.ANTI_OPUESTA,      // 7
+        OracleMetodo.CRUCE_OPUESTA,     // 8
+        OracleMetodo.CRUCETA,           // 9
+        OracleMetodo.PIRAMIDE,          // 10
+        OracleMetodo.ESPEJOS_JALADORES, // 11
+        OracleMetodo.SEGUIDORES_LAG2,   // 12
+        OracleMetodo.PULSO_20P          // 13
+    )
+
+    private fun fillScoreArrastre5(prevNums: IntArray, out: DoubleArray) {
+        out.fill(0.0)
+        val lim = prevNums.size.coerceAtMost(5)
+        for (rk in 0 until lim) {
+            val v = prevNums[rk]
+            val sc = 1.0 - rk * 0.08
+            if (sc > out[v]) out[v] = sc
+        }
+    }
+
+    private fun fillScoreArrastre20(prevNums: IntArray, out: DoubleArray) {
         out.fill(0.0)
         for (rk in prevNums.indices) {
             val v = prevNums[rk]
-            val sc = (22.0 - rk) + ewmaMed[v] * 6.0
+            val sc = 1.0 - rk * 0.03
             if (sc > out[v]) out[v] = sc
         }
     }
@@ -485,7 +554,7 @@ object OracleCrossEngine {
         val diag = buildCruceta(d, prevCab, 10)
         for (rk in diag.pares.indices) {
             val v = diag.pares[rk].toInt()
-            val sc = 12.0 - rk
+            val sc = (1.0 - rk * 0.08).coerceAtLeast(0.05)
             if (sc > out[v]) out[v] = sc
         }
     }
@@ -495,7 +564,7 @@ object OracleCrossEngine {
         val diag = buildPiramide(d, prevCab, 10)
         for (rk in diag.pares.indices) {
             val v = diag.pares[rk].toInt()
-            val sc = 12.0 - rk
+            val sc = (1.0 - rk * 0.08).coerceAtLeast(0.05)
             if (sc > out[v]) out[v] = sc
         }
     }
@@ -505,42 +574,28 @@ object OracleCrossEngine {
         val info = buildEspejosJaladores(prevCab, 10)
         for (rk in info.pares.indices) {
             val v = info.pares[rk].toInt()
-            val sc = 12.0 - rk
+            val sc = (1.0 - rk * 0.08).coerceAtLeast(0.05)
             if (sc > out[v]) out[v] = sc
         }
     }
 
-    private fun fillScoreCruceOpuesta(oppCab: Int, jurCabCount: IntArray, oppCabCount: IntArray, out: DoubleArray) {
+    private fun fillScoreCruceOpuesta(oppCab: Int, out: DoubleArray) {
         out.fill(0.0)
         if (oppCab < 0) return
-        val base = LinkedHashSet<Int>()
-        base.add(oppCab)
-        base.add(invertAmbo(oppCab))
-        base.add(mirrorAmbo(oppCab))
-        for (j in jaladoresFamily(oppCab)) base.add(j)
-        var rk = 0
-        for (v in base) {
-            out[v] = (12.0 - rk).coerceAtLeast(1.0)
-            rk++
-        }
-        for (n in 0 until 100) {
-            out[n] += (jurCabCount[n] + oppCabCount[n]) * 1e-3
+        val vals = intArrayOf(
+            oppCab,
+            invertAmbo(oppCab),
+            mirrorAmbo(oppCab),
+            (oppCab + 25) % 100,
+            (oppCab + 50) % 100,
+            (oppCab + 75) % 100
+        )
+        for (rk in vals.indices) {
+            val v = vals[rk]
+            val sc = (1.0 - rk * 0.12).coerceAtLeast(0.05)
+            if (sc > out[v]) out[v] = sc
         }
     }
-
-    private val baseExperts = listOf(
-        OracleMetodo.SALIDORES_CABEZA,
-        OracleMetodo.PULSO_MED,
-        OracleMetodo.PULSO_FAST,
-        OracleMetodo.SEGUIDORES,
-        OracleMetodo.ATRASADOS_CABEZA,
-        OracleMetodo.ARRASTRE_TOP5,
-        OracleMetodo.ANTI_OPUESTA,
-        OracleMetodo.CRUCE_OPUESTA,
-        OracleMetodo.CRUCETA,
-        OracleMetodo.PIRAMIDE,
-        OracleMetodo.ESPEJOS_JALADORES
-    )
 
     private data class SinglePassResult(
         val jur: Jurisdiccion,
@@ -553,19 +608,18 @@ object OracleCrossEngine {
         val evalsH1: Int,
         val evalsH2: Int,
         val weeklyHits: Array<HashMap<Int, Int>>,
-        val maestroWeeklyByDateKey: HashMap<Long, Pair<Int, Int>>,
+        val evoWeeklyByDateKey: HashMap<Long, Pair<Int, Int>>,
         val allWeeks: HashSet<Int>,
-        val maestroH1: Int,
-        val maestroH2: Int,
-        val maestroTot: Int,
+        val evoTot: Int,
         val evalCount: Int,
         val ultimos15: List<OracleDrawAuditItem>,
         val livePicksByMetodo: Map<OracleMetodo, IntArray>,
-        val liveWeights: List<Pair<String, Double>>,
+        val liveFsWeights: List<Pair<String, Double>>,
+        val liveSgdWeights: List<Pair<String, Double>>,
         val cabCount: IntArray,
         val oppCabCount: IntArray,
         val lastIdx: IntArray,
-        val trans: Array<IntArray>,
+        val trans1: Array<IntArray>,
         val lastCab: Int,
         val lastOppCab: Int,
         val lastDraw: SorteoDomain,
@@ -583,6 +637,8 @@ object OracleCrossEngine {
     ): SinglePassResult {
         val nJur = jurDraws.size
         val nOpp = oppDraws.size
+        val numExp = baseExperts.size
+
         val jurAmbos = Array(nJur) { parseDrawAmbos(jurDraws[it]) }
         val jurCabs = IntArray(nJur) { jurAmbos[it][0] }
         val jurDates = Array(nJur) { parseDateSafe(jurDraws[it].fechaIso, today) }
@@ -595,18 +651,26 @@ object OracleCrossEngine {
 
         val cabCount = IntArray(100)
         val oppCabCount = IntArray(100)
-        val ewmaFast = DoubleArray(100)
-        val ewmaMed = DoubleArray(100)
+        val ew25 = DoubleArray(100)
+        val ew80 = DoubleArray(100)
+        val all20Ewma = DoubleArray(100)
         val lastIdx = IntArray(100) { -1 }
-        val trans = Array(100) { IntArray(100) }
+        val trans1 = Array(100) { IntArray(100) }
+        val trans2 = Array(100) { IntArray(100) }
         val decCounts = IntArray(10)
         val uniCounts = IntArray(10)
         var exactRepeats = 0
         var arrastreTop5Hits = 0
 
-        val aFast = 1.0 - Math.pow(0.5, 1.0 / 25.0)
-        val aMed = 1.0 - Math.pow(0.5, 1.0 / 120.0)
-        val emaHit = DoubleArray(baseExperts.size) { 0.05 }
+        val a25 = 1.0 - Math.pow(0.5, 1.0 / 25.0)
+        val a80 = 1.0 - Math.pow(0.5, 1.0 / 80.0)
+        val a20 = 1.0 - Math.pow(0.5, 1.0 / 30.0)
+
+        // Online learner state: Fixed-Share Hedge + Softmax SGD (AdaGrad + L2)
+        val fsW = DoubleArray(numExp) { 1.0 / numExp }
+        val newFsW = DoubleArray(numExp)
+        val sgdW = DoubleArray(numExp) { 0.0 }
+        val sgdG2 = DoubleArray(numExp) { 1e-4 }
 
         val allMethods = OracleMetodo.entries
         val hits = IntArray(allMethods.size)
@@ -616,7 +680,7 @@ object OracleCrossEngine {
         var evalsH1 = 0
         var evalsH2 = 0
         val weeklyHits = Array(allMethods.size) { HashMap<Int, Int>() }
-        val maestroWeeklyByDateKey = HashMap<Long, Pair<Int, Int>>()
+        val evoWeeklyByDateKey = HashMap<Long, Pair<Int, Int>>()
         val allWeeks = HashSet<Int>()
 
         val warmup = when {
@@ -626,23 +690,26 @@ object OracleCrossEngine {
         }
         val evalTotalPlanned = (nJur - warmup).coerceAtLeast(1)
         val splitIdx = warmup + evalTotalPlanned / 2
-
         val recentAudit = ArrayDeque<OracleDrawAuditItem>()
 
-        // Reusable score arrays
+        // Reusable buffers
         val scSal = DoubleArray(100)
-        val scSeg = DoubleArray(100)
+        val scSeg1 = DoubleArray(100)
+        val scSeg2 = DoubleArray(100)
         val scAtr = DoubleArray(100)
-        val scArr = DoubleArray(100)
+        val scArr5 = DoubleArray(100)
+        val scArr20 = DoubleArray(100)
         val scAnti = DoubleArray(100)
+        val scOpp = DoubleArray(100)
         val scCru = DoubleArray(100)
         val scPir = DoubleArray(100)
         val scEsp = DoubleArray(100)
-        val scOpp = DoubleArray(100)
-        val hedgeW = DoubleArray(100)
-        val maestroSc = DoubleArray(100)
-        val expPicks = Array(baseExperts.size) { IntArray(poolSize) }
-        val expPicks5 = Array(baseExperts.size) { IntArray(5) }
+        val fsScore = DoubleArray(100)
+        val logits = DoubleArray(100)
+        val probs = DoubleArray(100)
+        val expScore = DoubleArray(100)
+        val expPicks5 = Array(numExp) { IntArray(5) }
+        val expPicksK = Array(numExp) { IntArray(poolSize) }
 
         var oppPtr = 0
         var lastOppCab = -1
@@ -671,6 +738,7 @@ object OracleCrossEngine {
 
             if (i >= warmup) {
                 val prevCab = jurCabs[i - 1]
+                val prev2Cab = if (i >= 2) jurCabs[i - 2] else prevCab
                 val prevNums = jurAmbos[i - 1]
                 val d = jurDates[i]
                 val wk = weekKey(d)
@@ -679,39 +747,78 @@ object OracleCrossEngine {
                 if (isH2) evalsH2++ else evalsH1++
 
                 for (n in 0 until 100) {
-                    scSal[n] = cabCount[n].toDouble() + ewmaMed[n] * 2.0
-                    scSeg[n] = trans[prevCab][n].toDouble() * 100.0 + cabCount[n].toDouble() * 0.25
+                    scSal[n] = cabCount[n].toDouble()
+                    scSeg1[n] = trans1[prevCab][n].toDouble() * 100.0 + cabCount[n].toDouble() * 0.25
+                    scSeg2[n] = trans2[prev2Cab][n].toDouble() * 100.0 + cabCount[n].toDouble() * 0.20
                     scAtr[n] = (if (lastIdx[n] < 0) i + 50 else i - lastIdx[n]).toDouble()
                     scAnti[n] = -oppCabCount[n].toDouble()
                 }
-                fillScoreArrastre(prevNums, ewmaMed, scArr)
+                fillScoreArrastre5(prevNums, scArr5)
+                fillScoreArrastre20(prevNums, scArr20)
                 fillScoreCruceta(d, prevCab, scCru)
                 fillScorePiramide(d, prevCab, scPir)
                 fillScoreEspejos(prevCab, scEsp)
-                fillScoreCruceOpuesta(lastOppCab, cabCount, oppCabCount, scOpp)
+                fillScoreCruceOpuesta(lastOppCab, scOpp)
 
-                val vecs = arrayOf(scSal, ewmaMed, ewmaFast, scSeg, scAtr, scArr, scAnti, scOpp, scCru, scPir, scEsp)
-                hedgeW.fill(0.0)
-                for (eIdx in baseExperts.indices) {
-                    val pk = topKFromScores(vecs[eIdx], poolSize)
-                    expPicks[eIdx] = pk
-                    expPicks5[eIdx] = if (poolSize == 5) pk else topKFromScores(vecs[eIdx], 5)
-                    val w = exp(35.0 * (emaHit[eIdx] - 0.05))
-                    for (rk in pk.indices) {
-                        hedgeW[pk[rk]] += w * (1.0 - rk * 0.04)
+                val vecs = arrayOf(
+                    scSal, ew25, ew80, scSeg1, scAtr, scArr5, scArr20,
+                    scAnti, scOpp, scCru, scPir, scEsp, scSeg2, all20Ewma
+                )
+
+                // 1. Fixed-Share Hedge top-5 core (always updates strictly on top-5!)
+                fsScore.fill(0.0)
+                for (eIdx in 0 until numExp) {
+                    val p5 = topKFromScores(vecs[eIdx], 5)
+                    expPicks5[eIdx] = p5
+                    expPicksK[eIdx] = if (poolSize == 5) p5 else topKFromScores(vecs[eIdx], poolSize)
+                    val wt = fsW[eIdx]
+                    for (rk in 0 until 5) {
+                        fsScore[p5[rk]] += wt * (1.0 - rk * 0.03)
                     }
                 }
-                val pickHedge = topKFromScores(hedgeW, poolSize)
+                val core5 = topKFromScores(fsScore, 5)
+                val pickFs = if (poolSize == 5) core5 else topKFromScores(fsScore, poolSize)
 
-                val zh = zNorm(hedgeW)
-                val za = zNorm(scArr)
-                val zm = zNorm(ewmaMed)
-                val zs = zNorm(scSeg)
-                val zo = zNorm(scAnti)
-                for (n in 0 until 100) {
-                    maestroSc[n] = 0.40 * zh[n] + 0.25 * za[n] + 0.15 * zm[n] + 0.10 * zs[n] + 0.10 * zo[n]
+                // 2. Online Softmax SGD probabilities (z-normalized 14 features)
+                val zFeats = Array(numExp) { zNorm(vecs[it]) }
+                logits.fill(0.0)
+                for (eIdx in 0 until numExp) {
+                    val we = sgdW[eIdx]
+                    if (we == 0.0) continue
+                    val zf = zFeats[eIdx]
+                    for (n in 0 until 100) logits[n] += we * zf[n]
                 }
-                val pickMaestro = topKFromScores(maestroSc, poolSize)
+                var maxLogit = -1e18
+                for (n in 0 until 100) if (logits[n] > maxLogit) maxLogit = logits[n]
+                var sumExp = 0.0
+                for (n in 0 until 100) {
+                    val e = exp(logits[n] - maxLogit)
+                    probs[n] = e
+                    sumExp += e
+                }
+                val invSum = if (sumExp > 0.0) 1.0 / sumExp else 0.01
+                for (n in 0 until 100) probs[n] *= invSum
+                val pickSgd = topKFromScores(probs, poolSize)
+
+                // 3. Oráculo Evolutivo v9: Top-5 = Fixed-Share core; Slots 6..K = Softmax SGD + diverse signals
+                val pickEvo = if (poolSize <= 5) {
+                    core5
+                } else {
+                    val zp = zNorm(probs)
+                    val zfs = zNorm(fsScore)
+                    for (n in 0 until 100) {
+                        expScore[n] = 0.35 * zp[n] + 0.20 * zfs[n] + 0.20 * zFeats[5][n] +
+                            0.10 * zFeats[2][n] + 0.08 * zFeats[3][n] + 0.07 * zFeats[7][n]
+                    }
+                    val expanded = topKFromScores(expScore, 30)
+                    val chosen = LinkedHashSet<Int>(poolSize)
+                    for (c in core5) chosen.add(c)
+                    for (c in expanded) {
+                        if (chosen.size >= poolSize) break
+                        chosen.add(c)
+                    }
+                    chosen.toIntArray()
+                }
 
                 fun record(m: OracleMetodo, arr: IntArray): Boolean {
                     val idx = m.ordinal
@@ -733,18 +840,19 @@ object OracleCrossEngine {
                     return hit
                 }
 
-                val hitMaestro = record(OracleMetodo.MAESTRO_V8, pickMaestro)
-                record(OracleMetodo.HEDGE_V8, pickHedge)
+                val hitEvo = record(OracleMetodo.EVOLUTIVO_V9, pickEvo)
+                record(OracleMetodo.FIXED_SHARE, pickFs)
+                record(OracleMetodo.SOFTMAX_SGD, pickSgd)
                 var hitArr = false
-                for (eIdx in baseExperts.indices) {
+                for (eIdx in 0 until numExp) {
                     val em = baseExperts[eIdx]
                     if (em == OracleMetodo.CRUCE_OPUESTA && lastOppCab < 0) continue
-                    val h = record(em, expPicks[eIdx])
+                    val h = record(em, expPicksK[eIdx])
                     if (em == OracleMetodo.ARRASTRE_TOP5) hitArr = h
                 }
 
                 val dateKey = (d.year * 10000L + d.monthValue * 100L + d.dayOfMonth) * 10L + curOrd
-                maestroWeeklyByDateKey[dateKey] = wk to (if (hitMaestro) 1 else 0)
+                evoWeeklyByDateKey[dateKey] = wk to (if (hitEvo) 1 else 0)
 
                 if (i >= nJur - 15) {
                     recentAudit.addLast(
@@ -752,38 +860,53 @@ object OracleCrossEngine {
                             fechaIso = curIso,
                             turnoLabel = jurDraws[i].turno.label,
                             cabezaReal = fmt2(actualCab),
-                            pronostico = pickMaestro.map(::fmt2),
-                            acertoMaestro = hitMaestro,
+                            pronostico = pickEvo.map(::fmt2),
+                            acertoEvolutivo = hitEvo,
                             acertoArrastre = hitArr
                         )
                     )
                 }
 
-                // Online Hedge weight update STRICTLY after evaluation
-                for (eIdx in baseExperts.indices) {
-                    if (baseExperts[eIdx] == OracleMetodo.CRUCE_OPUESTA && lastOppCab < 0) continue
-                    var hit5 = false
-                    for (v in expPicks5[eIdx]) {
-                        if (v == actualCab) {
-                            hit5 = true
-                            break
-                        }
-                    }
-                    emaHit[eIdx] = 0.992 * emaHit[eIdx] + 0.008 * (if (hit5) 1.0 else 0.0)
+                // --- ONLINE SELF-UPDATE STRICTLY AFTER OBSERVING ACTUAL DRAW ---
+                // A. Fixed-Share Hedge update
+                var totNw = 0.0
+                for (eIdx in 0 until numExp) {
+                    val hit5 = if (baseExperts[eIdx] == OracleMetodo.CRUCE_OPUESTA && lastOppCab < 0) false
+                    else expPicks5[eIdx].any { it == actualCab }
+                    val nw = fsW[eIdx] * exp(FS_ETA * (if (hit5) 1.0 else 0.0))
+                    newFsW[eIdx] = nw
+                    totNw += nw
+                }
+                val denomNw = if (totNw > 0.0) totNw else 1.0
+                for (eIdx in 0 until numExp) {
+                    fsW[eIdx] = (1.0 - FS_SHARE) * (newFsW[eIdx] / denomNw) + FS_SHARE / numExp
+                }
+
+                // B. Softmax SGD (AdaGrad + L2) update
+                for (eIdx in 0 until numExp) {
+                    val zf = zFeats[eIdx]
+                    var expectedFeat = 0.0
+                    for (n in 0 until 100) expectedFeat += probs[n] * zf[n]
+                    val grad = zf[actualCab] - expectedFeat - SGD_L2 * sgdW[eIdx]
+                    sgdG2[eIdx] += grad * grad
+                    sgdW[eIdx] += (SGD_LR / sqrt(sgdG2[eIdx])) * grad
                 }
             }
 
-            // Update empirical stats strictly AFTER draw i
-            if (i > 0) trans[jurCabs[i - 1]][actualCab]++
+            // Update empirical counters strictly AFTER draw i
+            if (i > 0) trans1[jurCabs[i - 1]][actualCab]++
+            if (i > 1) trans2[jurCabs[i - 2]][actualCab]++
             cabCount[actualCab]++
             decCounts[actualCab / 10]++
             uniCounts[actualCab % 10]++
             for (n in 0 until 100) {
-                ewmaFast[n] *= (1.0 - aFast)
-                ewmaMed[n] *= (1.0 - aMed)
+                ew25[n] *= (1.0 - a25)
+                ew80[n] *= (1.0 - a80)
+                all20Ewma[n] *= (1.0 - a20)
             }
-            ewmaFast[actualCab] += aFast
-            ewmaMed[actualCab] += aMed
+            ew25[actualCab] += a25
+            ew80[actualCab] += a80
+            for (v in jurAmbos[i]) all20Ewma[v] += a20
             lastIdx[actualCab] = i
         }
 
@@ -795,58 +918,100 @@ object OracleCrossEngine {
             oppPtr++
         }
 
-        // LIVE Forecast for next draw
+        // LIVE Forecast for next unseen draw
         val lastDraw = jurDraws.last()
         val lastCab = jurCabs.last()
+        val prev2Cab = if (nJur >= 2) jurCabs[nJur - 2] else lastCab
         val lastNums = jurAmbos.last()
         val lastDrawDate = jurDates.last()
         val targetDate = if (today.isAfter(lastDrawDate)) today else lastDrawDate.plusDays(1)
 
         for (n in 0 until 100) {
-            scSal[n] = cabCount[n].toDouble() + ewmaMed[n] * 2.0
-            scSeg[n] = trans[lastCab][n].toDouble() * 100.0 + cabCount[n].toDouble() * 0.25
+            scSal[n] = cabCount[n].toDouble()
+            scSeg1[n] = trans1[lastCab][n].toDouble() * 100.0 + cabCount[n].toDouble() * 0.25
+            scSeg2[n] = trans2[prev2Cab][n].toDouble() * 100.0 + cabCount[n].toDouble() * 0.20
             scAtr[n] = (if (lastIdx[n] < 0) nJur + 50 else nJur - lastIdx[n]).toDouble()
             scAnti[n] = -oppCabCount[n].toDouble()
         }
-        fillScoreArrastre(lastNums, ewmaMed, scArr)
+        fillScoreArrastre5(lastNums, scArr5)
+        fillScoreArrastre20(lastNums, scArr20)
         fillScoreCruceta(targetDate, lastCab, scCru)
         fillScorePiramide(targetDate, lastCab, scPir)
         fillScoreEspejos(lastCab, scEsp)
-        fillScoreCruceOpuesta(lastOppCab, cabCount, oppCabCount, scOpp)
+        fillScoreCruceOpuesta(lastOppCab, scOpp)
 
-        val liveVecs = arrayOf(scSal, ewmaMed, ewmaFast, scSeg, scAtr, scArr, scAnti, scOpp, scCru, scPir, scEsp)
+        val liveVecs = arrayOf(
+            scSal, ew25, ew80, scSeg1, scAtr, scArr5, scArr20,
+            scAnti, scOpp, scCru, scPir, scEsp, scSeg2, all20Ewma
+        )
         val livePicks = LinkedHashMap<OracleMetodo, IntArray>()
-        hedgeW.fill(0.0)
-        for (eIdx in baseExperts.indices) {
+        fsScore.fill(0.0)
+        for (eIdx in 0 until numExp) {
             val em = baseExperts[eIdx]
             if (em == OracleMetodo.CRUCE_OPUESTA && lastOppCab < 0) {
                 livePicks[em] = IntArray(0)
                 continue
             }
-            val pk = topKFromScores(liveVecs[eIdx], poolSize)
-            livePicks[em] = pk
-            val w = exp(35.0 * (emaHit[eIdx] - 0.05))
-            for (rk in pk.indices) {
-                hedgeW[pk[rk]] += w * (1.0 - rk * 0.04)
+            val p5 = topKFromScores(liveVecs[eIdx], 5)
+            livePicks[em] = if (poolSize == 5) p5 else topKFromScores(liveVecs[eIdx], poolSize)
+            val wt = fsW[eIdx]
+            for (rk in 0 until 5) {
+                fsScore[p5[rk]] += wt * (1.0 - rk * 0.03)
             }
         }
-        val liveHedge = topKFromScores(hedgeW, poolSize)
-        val zh = zNorm(hedgeW)
-        val za = zNorm(scArr)
-        val zm = zNorm(ewmaMed)
-        val zs = zNorm(scSeg)
-        val zo = zNorm(scAnti)
-        for (n in 0 until 100) {
-            maestroSc[n] = 0.40 * zh[n] + 0.25 * za[n] + 0.15 * zm[n] + 0.10 * zs[n] + 0.10 * zo[n]
-        }
-        val liveMaestro = topKFromScores(maestroSc, poolSize)
-        livePicks[OracleMetodo.MAESTRO_V8] = liveMaestro
-        livePicks[OracleMetodo.HEDGE_V8] = liveHedge
+        val liveCore5 = topKFromScores(fsScore, 5)
+        val liveFs = if (poolSize == 5) liveCore5 else topKFromScores(fsScore, poolSize)
 
-        val totalW = baseExperts.indices.sumOf { exp(35.0 * (emaHit[it] - 0.05)) }.coerceAtLeast(1e-9)
-        val liveWeights = baseExperts.indices
-            .map { eIdx -> baseExperts[eIdx].corto to (exp(35.0 * (emaHit[eIdx] - 0.05)) * 100.0 / totalW) }
+        val liveZ = Array(numExp) { zNorm(liveVecs[it]) }
+        logits.fill(0.0)
+        for (eIdx in 0 until numExp) {
+            val we = sgdW[eIdx]
+            if (we == 0.0) continue
+            val zf = liveZ[eIdx]
+            for (n in 0 until 100) logits[n] += we * zf[n]
+        }
+        var maxL = -1e18
+        for (n in 0 until 100) if (logits[n] > maxL) maxL = logits[n]
+        var sE = 0.0
+        for (n in 0 until 100) {
+            val e = exp(logits[n] - maxL)
+            probs[n] = e
+            sE += e
+        }
+        val invS = if (sE > 0.0) 1.0 / sE else 0.01
+        for (n in 0 until 100) probs[n] *= invS
+        val liveSgd = topKFromScores(probs, poolSize)
+
+        val liveEvo = if (poolSize <= 5) {
+            liveCore5
+        } else {
+            val zp = zNorm(probs)
+            val zfs = zNorm(fsScore)
+            for (n in 0 until 100) {
+                expScore[n] = 0.35 * zp[n] + 0.20 * zfs[n] + 0.20 * liveZ[5][n] +
+                    0.10 * liveZ[2][n] + 0.08 * liveZ[3][n] + 0.07 * liveZ[7][n]
+            }
+            val expanded = topKFromScores(expScore, 30)
+            val chosen = LinkedHashSet<Int>(poolSize)
+            for (c in liveCore5) chosen.add(c)
+            for (c in expanded) {
+                if (chosen.size >= poolSize) break
+                chosen.add(c)
+            }
+            chosen.toIntArray()
+        }
+
+        livePicks[OracleMetodo.EVOLUTIVO_V9] = liveEvo
+        livePicks[OracleMetodo.FIXED_SHARE] = liveFs
+        livePicks[OracleMetodo.SOFTMAX_SGD] = liveSgd
+
+        val liveFsWeights = baseExperts.indices
+            .map { baseExperts[it].corto to (fsW[it] * 100.0) }
             .sortedByDescending { it.second }
+            .take(5)
+        val liveSgdWeights = baseExperts.indices
+            .map { baseExperts[it].corto to sgdW[it] }
+            .sortedByDescending { abs(it.second) }
             .take(5)
 
         val (c2Cab, pCab) = chi2Uniform(cabCount)
@@ -864,7 +1029,7 @@ object OracleCrossEngine {
             arrastreTop5Pct = arrastreTop5Hits * 100.0 / denomPrev
         )
 
-        val mOrd = OracleMetodo.MAESTRO_V8.ordinal
+        val eOrd = OracleMetodo.EVOLUTIVO_V9.ordinal
         return SinglePassResult(
             jur = jur,
             nJur = nJur,
@@ -876,19 +1041,18 @@ object OracleCrossEngine {
             evalsH1 = evalsH1,
             evalsH2 = evalsH2,
             weeklyHits = weeklyHits,
-            maestroWeeklyByDateKey = maestroWeeklyByDateKey,
+            evoWeeklyByDateKey = evoWeeklyByDateKey,
             allWeeks = allWeeks,
-            maestroH1 = hitsH1[mOrd],
-            maestroH2 = hitsH2[mOrd],
-            maestroTot = hits[mOrd],
-            evalCount = evals[mOrd],
+            evoTot = hits[eOrd],
+            evalCount = evals[eOrd],
             ultimos15 = recentAudit.toList().reversed(),
             livePicksByMetodo = livePicks,
-            liveWeights = liveWeights,
+            liveFsWeights = liveFsWeights,
+            liveSgdWeights = liveSgdWeights,
             cabCount = cabCount,
             oppCabCount = oppCabCount,
             lastIdx = lastIdx,
-            trans = trans,
+            trans1 = trans1,
             lastCab = lastCab,
             lastOppCab = lastOppCab,
             lastDraw = lastDraw,
@@ -902,7 +1066,8 @@ object OracleCrossEngine {
         allDraws: List<SorteoDomain>,
         jurisdiccion: Jurisdiccion,
         today: LocalDate = LocalDate.now(),
-        poolSize: Int = 5
+        poolSize: Int = 5,
+        preDrawSummary: OraclePreDrawSummary = OraclePreDrawSummary()
     ): OracleReport? {
         val k = poolSize.coerceIn(5, 10)
         val oppJur = if (jurisdiccion == Jurisdiccion.PROVINCIA) Jurisdiccion.CIUDAD else Jurisdiccion.PROVINCIA
@@ -910,14 +1075,14 @@ object OracleCrossEngine {
         val jurDraws = allDraws
             .filter { it.loteria == jurisdiccion }
             .sortedWith(compareBy({ it.fechaIso }, { it.turno.orden }))
-        if (jurDraws.size < 3) return null
+        if (jurDraws.size < 4) return null
 
         val oppDraws = allDraws
             .filter { it.loteria == oppJur }
             .sortedWith(compareBy({ it.fechaIso }, { it.turno.orden }))
 
         val main = runSingleLottery(jurDraws, oppDraws, jurisdiccion, k, today)
-        val oppRes = if (oppDraws.size >= 3) runSingleLottery(oppDraws, jurDraws, oppJur, k, today) else null
+        val oppRes = if (oppDraws.size >= 4) runSingleLottery(oppDraws, jurDraws, oppJur, k, today) else null
 
         val lastDraw = main.lastDraw
         val lastCab = main.lastCab
@@ -948,13 +1113,17 @@ object OracleCrossEngine {
         } else null
 
         val orderedMetodos = listOf(
-            OracleMetodo.MAESTRO_V8,
-            OracleMetodo.HEDGE_V8,
+            OracleMetodo.EVOLUTIVO_V9,
+            OracleMetodo.FIXED_SHARE,
+            OracleMetodo.SOFTMAX_SGD,
             OracleMetodo.ARRASTRE_TOP5,
-            OracleMetodo.PULSO_MED,
+            OracleMetodo.ARRASTRE_20,
+            OracleMetodo.PULSO_20P,
             OracleMetodo.PULSO_FAST,
+            OracleMetodo.PULSO_MED,
             OracleMetodo.SALIDORES_CABEZA,
             OracleMetodo.SEGUIDORES,
+            OracleMetodo.SEGUIDORES_LAG2,
             OracleMetodo.ANTI_OPUESTA,
             OracleMetodo.CRUCE_OPUESTA,
             OracleMetodo.ATRASADOS_CABEZA,
@@ -967,13 +1136,17 @@ object OracleCrossEngine {
             val arr = main.livePicksByMetodo[m] ?: return@mapNotNull null
             if (arr.isEmpty()) return@mapNotNull null
             val detalle = when (m) {
-                OracleMetodo.MAESTRO_V8 -> "Fusión adaptativa + arrastre + pulso"
-                OracleMetodo.HEDGE_V8 -> "Peso real online de 11 expertos"
+                OracleMetodo.EVOLUTIVO_V9 -> "Auto-aprendizaje Fixed-Share + Softmax SGD"
+                OracleMetodo.FIXED_SHARE -> "Régimen adaptativo sobre 14 expertos"
+                OracleMetodo.SOFTMAX_SGD -> "Pesos continuos AdaGrad + L2"
                 OracleMetodo.ARRASTRE_TOP5 -> "Top 5 premios (${arrastreTop5.joinToString(",")})"
-                OracleMetodo.PULSO_MED -> "Media vida ~24 días"
+                OracleMetodo.ARRASTRE_20 -> "Extracto previo completo"
+                OracleMetodo.PULSO_20P -> "EWMA 20 premios (~30 sort.)"
                 OracleMetodo.PULSO_FAST -> "Media vida ~5 días"
-                OracleMetodo.SALIDORES_CABEZA -> "Histórico total + pulso"
+                OracleMetodo.PULSO_MED -> "Media vida ~16 días"
+                OracleMetodo.SALIDORES_CABEZA -> "Histórico acumulado"
                 OracleMetodo.SEGUIDORES -> "Después del ${fmt2(lastCab)}"
+                OracleMetodo.SEGUIDORES_LAG2 -> "Transición de 2 pasos"
                 OracleMetodo.ANTI_OPUESTA -> "Rezagados en ${oppJur.label}"
                 OracleMetodo.CRUCE_OPUESTA -> if (cruceOpInfo != null) "Desde ${cruceOpInfo.loteriaOpuestaLabel} ${cruceOpInfo.cabezaOpuesta}" else "Sin otra lotería"
                 OracleMetodo.ATRASADOS_CABEZA -> "Mayor demora a la cabeza"
@@ -984,10 +1157,10 @@ object OracleCrossEngine {
             OracleMetodoPick(m, arr.map(::fmt2), detalle)
         }
 
-        // Cross-method agreement matrix across base experts (excluding Maestro & Hedge meta)
+        // Cross-method agreement across base experts
         val voteMap = Array(100) { mutableListOf<String>() }
         for (p in picksPorMetodo) {
-            if (p.metodo == OracleMetodo.MAESTRO_V8 || p.metodo == OracleMetodo.HEDGE_V8) continue
+            if (p.metodo == OracleMetodo.EVOLUTIVO_V9 || p.metodo == OracleMetodo.FIXED_SHARE || p.metodo == OracleMetodo.SOFTMAX_SGD) continue
             for (numStr in p.numeros) {
                 val idx = numStr.toIntOrNull() ?: continue
                 if (idx in 0..99) voteMap[idx].add(p.metodo.corto)
@@ -1009,7 +1182,7 @@ object OracleCrossEngine {
                 )
             }
 
-        val segRow = main.trans[lastCab]
+        val segRow = main.trans1[lastCab]
         val segTotal = segRow.sum().coerceAtLeast(1)
         val seguidoresList = (0 until 100)
             .filter { segRow[it] > 0 }
@@ -1023,10 +1196,7 @@ object OracleCrossEngine {
                 )
             }
 
-        val topSalidores = (0 until 100)
-            .sortedByDescending { main.cabCount[it] }
-            .take(8)
-            .map { fmt2(it) to main.cabCount[it] }
+        val topSalidores = (0 until 100).sortedByDescending { main.cabCount[it] }.take(8).map { fmt2(it) to main.cabCount[it] }
         val topAtrasados = (0 until 100)
             .sortedByDescending { if (main.lastIdx[it] < 0) main.nJur + 50 else main.nJur - main.lastIdx[it] }
             .take(8)
@@ -1060,15 +1230,14 @@ object OracleCrossEngine {
             )
         }.sortedByDescending { it.pctCabeza }
 
-        // Combined dual-lottery weekly summary for Maestro v8
         val dualSummary = if (oppRes != null) {
             val wkHits = HashMap<Int, Int>()
             val wkCnt = HashMap<Int, Int>()
-            for ((_, pair) in main.maestroWeeklyByDateKey) {
+            for ((_, pair) in main.evoWeeklyByDateKey) {
                 wkHits[pair.first] = (wkHits[pair.first] ?: 0) + pair.second
                 wkCnt[pair.first] = (wkCnt[pair.first] ?: 0) + 1
             }
-            for ((_, pair) in oppRes.maestroWeeklyByDateKey) {
+            for ((_, pair) in oppRes.evoWeeklyByDateKey) {
                 wkHits[pair.first] = (wkHits[pair.first] ?: 0) + pair.second
                 wkCnt[pair.first] = (wkCnt[pair.first] ?: 0) + 1
             }
@@ -1076,13 +1245,10 @@ object OracleCrossEngine {
             val evalWks = if (fullWeeks.isNotEmpty()) fullWeeks else wkCnt.keys.toList()
             val wDenom = evalWks.size.coerceAtLeast(1).toDouble()
             val avgWk = evalWks.sumOf { wkHits[it] ?: 0 } / wDenom
-            val p3 = evalWks.count { (wkHits[it] ?: 0) >= 3 } * 100.0 / wDenom
-            val p4 = evalWks.count { (wkHits[it] ?: 0) >= 4 } * 100.0 / wDenom
-            val p5 = evalWks.count { (wkHits[it] ?: 0) >= 5 } * 100.0 / wDenom
 
             val mainC = if (jurisdiccion == Jurisdiccion.CIUDAD) main else oppRes
             val mainP = if (jurisdiccion == Jurisdiccion.PROVINCIA) main else oppRes
-            val totH = mainC.maestroTot + mainP.maestroTot
+            val totH = mainC.evoTot + mainP.evoTot
             val totE = (mainC.evalCount + mainP.evalCount).coerceAtLeast(1)
 
             OracleDualWeeklySummary(
@@ -1091,19 +1257,20 @@ object OracleCrossEngine {
                 evaluadosTotal = totE,
                 pctCombinado = totH * 100.0 / totE,
                 pctAzar = k.toDouble(),
-                ciudadPct = if (mainC.evalCount > 0) mainC.maestroTot * 100.0 / mainC.evalCount else 0.0,
-                provinciaPct = if (mainP.evalCount > 0) mainP.maestroTot * 100.0 / mainP.evalCount else 0.0,
+                ciudadPct = if (mainC.evalCount > 0) mainC.evoTot * 100.0 / mainC.evalCount else 0.0,
+                provinciaPct = if (mainP.evalCount > 0) mainP.evoTot * 100.0 / mainP.evalCount else 0.0,
                 cabPorSemana = avgWk,
                 azarCabPorSemana = k * 0.6,
                 semanasCompletas = evalWks.size,
-                pctSemanas3Plus = p3,
-                pctSemanas4Plus = p4,
-                pctSemanas5Plus = p5
+                pctSemanas3Plus = evalWks.count { (wkHits[it] ?: 0) >= 3 } * 100.0 / wDenom,
+                pctSemanas4Plus = evalWks.count { (wkHits[it] ?: 0) >= 4 } * 100.0 / wDenom,
+                pctSemanas5Plus = evalWks.count { (wkHits[it] ?: 0) >= 5 } * 100.0 / wDenom,
+                pctSemanas6Plus = evalWks.count { (wkHits[it] ?: 0) >= 6 } * 100.0 / wDenom
             )
         } else null
 
         val azarCab60 = k * 0.6
-        val consensoPicks = (main.livePicksByMetodo[OracleMetodo.MAESTRO_V8] ?: IntArray(0)).map(::fmt2)
+        val consensoPicks = (main.livePicksByMetodo[OracleMetodo.EVOLUTIVO_V9] ?: IntArray(0)).map(::fmt2)
 
         return OracleReport(
             jurisdiccion = jurisdiccion,
@@ -1118,7 +1285,8 @@ object OracleCrossEngine {
             arrastreTop5Ultimo = arrastreTop5.toList(),
             picksPorMetodo = picksPorMetodo,
             coincidencias = coincidencias,
-            pesosAdaptativos = main.liveWeights,
+            pesosAdaptativos = main.liveFsWeights,
+            pesosSoftmaxSgd = main.liveSgdWeights,
             ultimos15 = main.ultimos15,
             topSalidoresCabeza = topSalidores,
             topAtrasadosCabeza = topAtrasados,
@@ -1130,8 +1298,9 @@ object OracleCrossEngine {
             backtest = backtestRows,
             dualSummary = dualSummary,
             diagnosticoSesgo = main.bias,
+            preDrawSummary = preDrawSummary,
             azarCabPorSemana60 = azarCab60,
-            notaHonesta = "Optimización sin trampa ni datos futuros: Maestro v8 combina Hedge Adaptativo + Arrastre Top-5 + Pulso 24d + Seguidores + Balance C↔P. Con $k números al azar sobre 60 sorteos/sem ya se promedian ${String.format(java.util.Locale.US, "%.1f", azarCab60)} cab/sem. El ranking separa 1ª y 2ª mitad para que veas si un método sostiene ventaja o fue racha."
+            notaHonesta = "Auto-actualizable día a día: cada vez que ingresa un sorteo oficial, Fixed-Share Hedge y Softmax SGD recalculan automáticamente los pesos sin usar datos futuros. La marca ✓2/2 confirma que superó al azar en la 1ª y 2ª mitad del historial."
         )
     }
 }

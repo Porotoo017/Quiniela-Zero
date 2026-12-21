@@ -39,6 +39,7 @@ import com.quinielazero.app.core.plus.QuinielaPlusEngine
 import com.quinielazero.app.core.plus.VentanaPlus
 import com.quinielazero.app.data.local.EncryptedTicketStore
 import com.quinielazero.app.data.local.ExportManager
+import com.quinielazero.app.data.local.OraclePredictionStore
 import com.quinielazero.app.data.local.HistorialBootstrap
 import com.quinielazero.app.data.local.PlusSorteoEntity
 import com.quinielazero.app.data.local.QuinielaDatabase
@@ -105,6 +106,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     private val db = QuinielaDatabase.getInstance(application)
     private val ticketStore by lazy { EncryptedTicketStore(application) }
     private val exportManager = ExportManager(application)
+    private val oraclePredictionStore by lazy { OraclePredictionStore(application) }
     private val calendarProvider = SorteoCalendarProvider()
     private val statisticalEngine = StatisticalEngine(calendarProvider)
     private val dataSourcesManager = DataSourcesManager(db.sorteoDao(), db.fuenteSaludDao(), calendarProvider)
@@ -420,7 +422,23 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
                         }
                         statResult.value = mainJob.await()
                         oppositeResult.value = oppJob.await()
-                        oracleResult.value = oracleJob.await()
+                        val rawOracle = oracleJob.await()
+                        val finalOracle = if (rawOracle != null) {
+                            val preSummary = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    oraclePredictionStore.recordAndEvaluate(
+                                        allDraws = draws,
+                                        jurisdiccion = jur,
+                                        poolSize = pSize,
+                                        baseFechaIso = rawOracle.ultimoFechaIso,
+                                        baseTurnoLabel = rawOracle.ultimoTurnoLabel,
+                                        picks = rawOracle.consensoPicks
+                                    )
+                                }.getOrDefault(rawOracle.preDrawSummary)
+                            }
+                            rawOracle.copy(preDrawSummary = preSummary)
+                        } else null
+                        oracleResult.value = finalOracle
                     }
                 }
                 withContext(Dispatchers.IO) {
