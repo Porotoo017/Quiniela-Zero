@@ -160,9 +160,9 @@ enum class AppTab(
     val icon: ImageVector
 ) {
     ESTIMACIONES("Inicio", "Quinielas y Plus", "Números para jugar y resultados al día", Icons.Outlined.AutoGraph),
-    ORACULO("Oráculo", "Oráculo y Cruce", "Pirámide, Cruceta, Seguidores y auditoría real", Icons.Outlined.Explore),
+    ORACULO("Oráculo", "Oráculo", "5 quinielas · Solo números", Icons.Outlined.Explore),
     PLUS("Q. Plus", "Quiniela Plus", "Resultados automáticos, jugadas y sugeridos", Icons.Outlined.StarOutline),
-    HISTORIAL("Historial", "Historial Oficial", "Extractos de Provincia y Ciudad", Icons.Outlined.History),
+    HISTORIAL("Historial", "Historial Oficial", "Extractos de las 5 quinielas", Icons.Outlined.History),
     SIGNIFICADOS("Sueños", "Números y Sueños", "Tabla tradicional del 00 al 99", Icons.Outlined.MenuBook),
     JUGADAS("Jugadas", "Mis Boletas", "Control cifrado y presupuesto", Icons.Outlined.ConfirmationNumber),
     AJUSTES("Ajustes", "Fuentes y Ajustes", "Tema, feriados y alertas", Icons.Outlined.Settings);
@@ -667,7 +667,7 @@ fun EstimacionesScreen(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        TextButton(onClick = { onNavigateToTab(AppTab.ORACLE) }) {
+                        TextButton(onClick = { onNavigateToTab(AppTab.ORACULO) }) {
                             Text("Ver Oráculo", fontSize = 12.sp)
                         }
                     }
