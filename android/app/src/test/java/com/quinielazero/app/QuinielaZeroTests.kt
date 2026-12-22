@@ -830,32 +830,28 @@ class QuinielaZeroTests {
         val m1 = MetodoScoreV12(
             nombre = "frequency",
             descripcion = "frecuencia",
-            scores = listOf(1.0, 0.2, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-            ranking = listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
             pesoNormalizado = 0.5,
-            explicacion = ""
+            scores = listOf(1.0, 0.2, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            ranking = listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
         )
         val m2 = MetodoScoreV12(
             nombre = "recency",
             descripcion = "recencia",
-            scores = listOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.2, 0.3, 1.0),
-            ranking = listOf(9, 8, 7, 6, 5, 4, 3, 2, 1, 0),
             pesoNormalizado = 0.5,
-            explicacion = ""
+            scores = listOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.2, 0.3, 1.0),
+            ranking = listOf(9, 8, 7, 6, 5, 4, 3, 2, 1, 0)
         )
         val base = EnsembleResultV12(
             loteria = "MONTEVIDEO",
             posicion = 0,
-            etiqueta = "Cabeza",
+            etiquetaPosicion = "Cabeza",
+            cifrasReales = 3,
             scoresFinales = List(10) { 0.5 },
             ranking = (0..9).toList(),
             agreementTop3 = List(10) { 0.0 },
             confianzaPorDigito = List(10) { "Baja" },
             metodosRespaldo = List(10) { emptyList() },
-            detalleMetodos = listOf(m1, m2),
-            nSorteos = 100,
-            ventana = 100,
-            tiempoMs = 1.0
+            detalleMetodos = listOf(m1, m2)
         )
 
         val prefFreq = OracleV12Math.recalcularEnsemble(base, mapOf("frequency" to 4.0, "recency" to 0.0))
@@ -884,9 +880,9 @@ class QuinielaZeroTests {
             assertTrue(report.loterias.containsKey("SANTA FE"))
             assertTrue(report.loterias.containsKey("MONTEVIDEO"))
             assertTrue(report.loterias.containsKey("QUINIELA PLUS"))
-            assertEquals(4, report.loterias["CIUDAD"]!!.cifras)
-            assertEquals(3, report.loterias["MONTEVIDEO"]!!.cifras)
-            assertEquals(2, report.loterias["QUINIELA PLUS"]!!.cifras)
+            assertEquals(4, report.loterias["CIUDAD"]!!.validacion.cifrasReales)
+            assertEquals(3, report.loterias["MONTEVIDEO"]!!.validacion.cifrasReales)
+            assertEquals(2, report.loterias["QUINIELA PLUS"]!!.validacion.cifrasReales)
             assertTrue(report.loterias["MONTEVIDEO"]!!.recomendacion.combinaciones.all { it.numero.length == 3 })
             assertTrue(report.loterias["QUINIELA PLUS"]!!.recomendacion.combinaciones.all { it.numero.length == 2 })
             assertTrue(report.loterias["CIUDAD"]!!.recomendacion.combinaciones.all { it.numero.length == 4 })
