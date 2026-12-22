@@ -44,7 +44,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.AutoGraph
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -166,12 +165,11 @@ enum class AppTab(
     val icon: ImageVector
 ) {
     ESTIMACIONES("Inicio", "Quinielas y Plus", "Números para jugar y resultados al día", Icons.Outlined.AutoGraph),
-    ORACULO("Oráculo", "Oráculo", "5 quinielas · Solo números", Icons.Outlined.Explore),
+    ORACULO("Oráculo", "Oráculo Estadístico", "8 métodos, cruces 5Q y ensemble", Icons.Outlined.Explore),
     PLUS("Q. Plus", "Quiniela Plus", "Resultados automáticos, jugadas y sugeridos", Icons.Outlined.StarOutline),
     HISTORIAL("Historial", "Historial Oficial", "Extractos de las 5 quinielas", Icons.Outlined.History),
     SIGNIFICADOS("Sueños", "Números y Sueños", "Tabla tradicional del 00 al 99", Icons.Outlined.MenuBook),
     JUGADAS("Jugadas", "Mis Boletas", "Control cifrado y presupuesto", Icons.Outlined.ConfirmationNumber),
-    SUITE_V12("Suite v12", "Suite Estadística", "8 métodos, ensemble y métricas reales", Icons.Outlined.Analytics),
     AJUSTES("Ajustes", "Fuentes y Ajustes", "Tema, feriados y alertas", Icons.Outlined.Settings);
 
     companion object {
@@ -539,12 +537,11 @@ private fun TabContent(
     Box(modifier = modifier.fillMaxSize()) {
         when (tab) {
             AppTab.ESTIMACIONES -> EstimacionesScreen(state, viewModel, isTablet, snackbarHostState, onNavigateToTab)
-            AppTab.ORACULO -> OracleCrossScreen(state, viewModel, snackbarHostState, onNavigateToTab)
+            AppTab.ORACULO -> OracleV12SuiteScreen(state, viewModel, snackbarHostState, onNavigateToTab)
             AppTab.HISTORIAL -> HistorialScreen(state, viewModel)
             AppTab.PLUS -> QuinielaPlusScreen(state, viewModel)
             AppTab.SIGNIFICADOS -> SignificadosScreen(state, viewModel, isTablet, onNavigateToTab)
             AppTab.JUGADAS -> MisJugadasScreen(state, viewModel)
-            AppTab.SUITE_V12 -> OracleV12SuiteScreen(state)
             AppTab.AJUSTES -> FuentesYAjustesScreen(state, viewModel, onRequestNotificationPermission)
         }
     }
@@ -675,13 +672,8 @@ fun EstimacionesScreen(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            TextButton(onClick = { onNavigateToTab(AppTab.SUITE_V12) }) {
-                                Text("Suite v12", fontSize = 12.sp)
-                            }
-                            TextButton(onClick = { onNavigateToTab(AppTab.ORACULO) }) {
-                                Text("Ver Oráculo", fontSize = 12.sp)
-                            }
+                        TextButton(onClick = { onNavigateToTab(AppTab.ORACULO) }) {
+                            Text("Ver Oráculo", fontSize = 12.sp)
                         }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1,6 +1,12 @@
 package com.quinielazero.app.v12.data.repository
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.util.concurrent.TimeUnit
 import com.quinielazero.app.v12.data.model.AtrasoV12
 import com.quinielazero.app.v12.data.model.CombinacionSugeridaV12
 import com.quinielazero.app.v12.data.model.ComparacionPosV12
@@ -34,6 +40,36 @@ import kotlin.math.pow
 val LOTERIAS_V12_ORDEN = listOf(
     "PROVINCIA", "CIUDAD", "CORDOBA", "SANTA FE", "MONTEVIDEO", "QUINIELA PLUS"
 )
+
+const val ORACLE_REPORT_REMOTE_URL =
+    "https://raw.githubusercontent.com/Porotoo017/Quiniela-Zero/main/android/app/src/main/assets/oracle_v12_report.json"
+
+/** Lógica pura para seleccionar el reporte más reciente y formatear fechas UTC en DD/MM/AAAA. */
+object OracleV12CacheLogic {
+    fun elegirMasReciente(
+        local: ReporteV12Completo?,
+        remoto: ReporteV12Completo?
+    ): ReporteV12Completo? {
+        if (local == null) return remoto
+        if (remoto == null) return local
+        return when {
+            remoto.totalSorteosReales > local.totalSorteosReales -> remoto
+            remoto.totalSorteosReales < local.totalSorteosReales -> local
+            remoto.generadoUtc > local.generadoUtc -> remoto
+            else -> local
+        }
+    }
+
+    fun formatearFechaUtcAr(utcIso: String): String {
+        val datePart = utcIso.trim().substringBefore("T")
+        val parts = datePart.split("-")
+        return if (parts.size == 3 && parts[0].length == 4) {
+            "${parts[2]}/${parts[1]}/${parts[0]}"
+        } else {
+            utcIso
+        }
+    }
+}
 
 /** Motor matemático puro para recalcular ensemble ponderado y EV parametrizado. */
 object OracleV12Math {
@@ -430,19 +466,71 @@ object OracleV12Parser {
     }
 }
 
-/** Repositorio offline para cargar el reporte v12 y persistir pesos, watchlist y notas. */
+/** Repositorio con caché local + actualización remota en vivo del reporte estadístico. */
 class OracleRepository(private val context: Context) {
     private val prefs = context.getSharedPreferences("oracle_v12_prefs", Context.MODE_PRIVATE)
+    private val cacheFile = File(context.filesDir, "oracle_report_cache.json")
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .build()
+
     @Volatile
     private var cache: ReporteV12Completo? = null
 
+    @Volatile
+    private var usaRemoto: Boolean = false
+
+    fun obtenerOrigenEsRemoto(): Boolean = usaRemoto
+
     fun cargarReporte(): ReporteV12Completo? {
         cache?.let { return it }
-        return runCatching {
+        val local = runCatching {
             val raw = context.assets.open("oracle_v12_report.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
-            OracleV12Parser.parse(raw).also { cache = it }
+            OracleV12Parser.parse(raw)
         }.getOrNull()
+        val remotoCache = runCatching {
+            if (!cacheFile.exists()) return@runCatching null
+            OracleV12Parser.parse(cacheFile.readText(Charsets.UTF_8))
+        }.getOrNull()
+        val elegido = OracleV12CacheLogic.elegirMasReciente(local, remotoCache)
+        usaRemoto = (elegido != null && elegido === remotoCache)
+        cache = elegido
+        return elegido
     }
+
+    /** Descarga el reporte JSON más reciente desde GitHub y lo persiste localmente si es más nuevo. */
+    suspend fun actualizarDesdeRemoto(url: String = ORACLE_REPORT_REMOTE_URL): Result<Pair<ReporteV12Completo, Boolean>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/json")
+                    .header("Cache-Control", "no-cache")
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                    val body = resp.body?.string() ?: error("Respuesta vacía")
+                    val parsed = OracleV12Parser.parse(body)
+                    if (parsed.loterias.size < 6 || parsed.totalSorteosReales <= 0) {
+                        error("Reporte remoto incompleto")
+                    }
+                    val actual = cargarReporte()
+                    val elegido = OracleV12CacheLogic.elegirMasReciente(actual, parsed)!!
+                    val huboCambio = (actual == null || elegido === parsed && (
+                        parsed.totalSorteosReales != actual.totalSorteosReales ||
+                            parsed.generadoUtc != actual.generadoUtc
+                        ))
+                    if (elegido === parsed) {
+                        cacheFile.writeText(body, Charsets.UTF_8)
+                        cache = parsed
+                        usaRemoto = true
+                        prefs.edit().putString("last_remote_sync_utc", parsed.generadoUtc).apply()
+                    }
+                    Pair(elegido, huboCambio)
+                }
+            }
+        }
 
     fun cargarPesos(): Map<String, Double> {
         val raw = prefs.getString("ensemble_weights", null) ?: return emptyMap()

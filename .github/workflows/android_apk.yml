@@ -43,6 +43,10 @@ jobs:
         working-directory: android
         run: gradle testDebugUnitTest --no-daemon
 
+      - name: Compilar Tests de Interfaz Compose UI (androidTest)
+        working-directory: android
+        run: gradle compileDebugAndroidTestKotlin --no-daemon
+
       - name: Compilar APK Instalable (Release Firmado Universal)
         working-directory: android
         run: gradle assembleRelease --no-daemon
@@ -68,11 +72,11 @@ jobs:
       - name: Publicar APK en GitHub Release (descarga directa 1 clic)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v12.0.0
-          name: Quiniela-Zero v12.0 (APK Android)
+          tag_name: v13.0.0
+          name: Quiniela-Zero v13.0 (APK Android)
           body: |
             Compilación automática verificada de **Quiniela-Zero**.
-            - Suite Estadística v12 integrada: 8 métodos de scoring, ensemble configurable, historial causal walk-forward real, pruebas estadísticas (χ², Wilson, Monte Carlo 100k, homogeneidad), seguimiento, notas y metodología.
+            - Oráculo Estadístico unificado (8 métodos + Cruces 5Q + Ensemble + Estadísticas) con actualización en línea automática y backtest causal de 500 sorteos por lotería: 8 métodos de scoring, ensemble configurable, historial causal walk-forward real, pruebas estadísticas (χ², Wilson, Monte Carlo 100k, homogeneidad), seguimiento, notas y metodología.
             - 39,449 sorteos reales actualizados al 21/12/2026 (respetando cifras reales: 4 AR, 3 Montevideo, 2 Quiniela Plus) + sincronización automática diaria.
             - Descargá `Quiniela-Zero.apk`, habilitá "Instalar apps desconocidas" en Android y tocá el archivo para instalar.
           files: Quiniela-Zero.apk

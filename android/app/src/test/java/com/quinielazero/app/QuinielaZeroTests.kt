@@ -39,6 +39,7 @@ import com.quinielazero.app.data.local.SorteoEntity
 import com.quinielazero.app.notifications.NotificationContentBuilder
 import com.quinielazero.app.notifications.NotificationScheduler
 import com.quinielazero.app.v12.data.repository.OracleV12Parser
+import com.quinielazero.app.v12.data.repository.OracleV12CacheLogic
 import com.quinielazero.app.v12.data.repository.OracleV12Math
 import com.quinielazero.app.v12.data.model.MetodoScoreV12
 import com.quinielazero.app.v12.data.model.EnsembleResultV12
@@ -886,6 +887,27 @@ class QuinielaZeroTests {
             assertTrue(report.loterias["MONTEVIDEO"]!!.recomendacion.combinaciones.all { it.numero.length == 3 })
             assertTrue(report.loterias["QUINIELA PLUS"]!!.recomendacion.combinaciones.all { it.numero.length == 2 })
             assertTrue(report.loterias["CIUDAD"]!!.recomendacion.combinaciones.all { it.numero.length == 4 })
+            assertEquals("13.0.0", report.versionMotor)
+            assertEquals(500, report.loterias["CIUDAD"]!!.historialCausal.totalSugerencias)
+            assertEquals(500, report.loterias["MONTEVIDEO"]!!.historialCausal.totalSugerencias)
+            assertEquals(500, report.loterias["QUINIELA PLUS"]!!.historialCausal.totalSugerencias)
+        }
+    }
+
+    @Test
+    fun v13CacheLogicEligeMasRecienteYFormateaFechaAr() {
+        assertEquals("22/12/2026", OracleV12CacheLogic.formatearFechaUtcAr("2026-12-22T15:00:00Z"))
+        val assetFile = java.io.File("src/main/assets/oracle_v12_report.json")
+        if (assetFile.exists()) {
+            val base = OracleV12Parser.parse(assetFile.readText(Charsets.UTF_8))
+            val masNuevo = base.copy(totalSorteosReales = base.totalSorteosReales + 5, generadoUtc = "2026-12-23T00:00:00Z")
+            val masViejo = base.copy(totalSorteosReales = base.totalSorteosReales - 1, generadoUtc = "2026-12-20T00:00:00Z")
+            assertEquals(masNuevo, OracleV12CacheLogic.elegirMasReciente(base, masNuevo))
+            assertEquals(base, OracleV12CacheLogic.elegirMasReciente(base, masViejo))
+            val mismoConteoMasReciente = base.copy(generadoUtc = "2099-01-01T00:00:00Z")
+            assertEquals(mismoConteoMasReciente, OracleV12CacheLogic.elegirMasReciente(base, mismoConteoMasReciente))
+            assertEquals(base, OracleV12CacheLogic.elegirMasReciente(base, null))
+            assertEquals(base, OracleV12CacheLogic.elegirMasReciente(null, base))
         }
     }
 }

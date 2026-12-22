@@ -15,11 +15,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -31,6 +34,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -39,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +56,11 @@ import com.quinielazero.app.core.model.formatFechaAr
 import com.quinielazero.app.core.model.formatFechaCortaAr
 import com.quinielazero.app.core.model.toFechaAr
 import com.quinielazero.app.ui.MainUiState
+import com.quinielazero.app.ui.QuinielaViewModel
+import com.quinielazero.app.ui.screens.AppTab
+import com.quinielazero.app.ui.screens.OracleCrossScreen
+import com.quinielazero.app.v12.data.repository.OracleV12CacheLogic
+import kotlinx.coroutines.launch
 import com.quinielazero.app.ui.theme.CyanNeon
 import com.quinielazero.app.ui.theme.NumericCellStyle
 import com.quinielazero.app.ui.theme.PendingAmber
@@ -73,7 +84,8 @@ import java.util.Locale
 import java.util.UUID
 
 private enum class SuiteSeccion(val label: String) {
-    ORACULO("Oráculo"),
+    ORACULO("Sugerencias"),
+    CRUCES("Cruces 5Q"),
     ENSEMBLE("Ensemble"),
     HISTORIAL("Historial"),
     ESTADISTICAS("Estadísticas"),
@@ -107,12 +119,51 @@ private fun V12Card(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun OracleV12SuiteScreen(state: MainUiState) {
+fun OracleV12SuiteScreen(
+    state: MainUiState,
+    viewModel: QuinielaViewModel,
+    snackbarHostState: SnackbarHostState,
+    onNavigateToTab: (AppTab) -> Unit
+) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val repo = remember(context) { OracleRepository(context) }
-    val reporte = remember(repo) { repo.cargarReporte() }
+    var reporte by remember(repo) { mutableStateOf(repo.cargarReporte()) }
+    var actualizando by remember { mutableStateOf(false) }
+    var avisoSync by remember { mutableStateOf<String?>(null) }
+    var usaRemoto by remember(repo) { mutableStateOf(repo.obtenerOrigenEsRemoto()) }
 
-    if (reporte == null) {
+    val okMsg = stringResource(R.string.v13_refresh_ok)
+    val sameMsg = stringResource(R.string.v13_refresh_same)
+    val errMsg = stringResource(R.string.v13_refresh_err)
+
+    fun ejecutarActualizacion(silencioso: Boolean) {
+        if (actualizando) return
+        actualizando = true
+        scope.launch {
+            val res = repo.actualizarDesdeRemoto()
+            res.onSuccess { (nuevo, cambio) ->
+                reporte = nuevo
+                usaRemoto = repo.obtenerOrigenEsRemoto()
+                if (!silencioso) {
+                    avisoSync = if (cambio) okMsg else sameMsg
+                }
+            }.onFailure {
+                if (!silencioso) {
+                    avisoSync = errMsg
+                }
+            }
+            actualizando = false
+        }
+    }
+
+    LaunchedEffect(repo) {
+        ejecutarActualizacion(silencioso = true)
+    }
+
+    val repActual = reporte
+
+    if (repActual == null) {
         Column(
             modifier = Modifier.fillMaxSize().padding(24.dp),
             verticalArrangement = Arrangement.Center,
@@ -135,13 +186,13 @@ fun OracleV12SuiteScreen(state: MainUiState) {
     val savedPesos = remember(repo) { repo.cargarPesos() }
     val pesosEstado = remember {
         mutableStateMapOf<String, Double>().apply {
-            val nombres = reporte.loterias["PROVINCIA"]?.recomendacion?.posiciones?.firstOrNull()
+            val nombres = repActual.loterias["PROVINCIA"]?.recomendacion?.posiciones?.firstOrNull()
                 ?.detalleMetodos?.map { it.nombre }.orEmpty()
             nombres.forEach { n -> put(n, savedPesos[n] ?: 1.0) }
         }
     }
 
-    val bundle = reporte.loterias[loteriaSel] ?: reporte.loterias.values.first()
+    val bundle = repActual.loterias[loteriaSel] ?: repActual.loterias.values.first()
     val safePos = posSel.coerceIn(0, (bundle.recomendacion.cifrasReales - 1).coerceAtLeast(0))
     val posicionesRecalc = remember(bundle, pesosEstado.toMap()) {
         bundle.recomendacion.posiciones.map { ens ->
@@ -168,29 +219,55 @@ fun OracleV12SuiteScreen(state: MainUiState) {
         return
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val fechaReportAr = OracleV12CacheLogic.formatearFechaUtcAr(repActual.generadoUtc)
+    val origenTexto = if (usaRemoto) stringResource(R.string.v13_origin_remote) else stringResource(R.string.v13_origin_local)
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(R.string.v12_suite_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.testTag("oracle_title")
+                    )
+                    Text(
+                        text = "${repActual.totalSorteosReales} sorteos · $fechaReportAr · $origenTexto",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                OutlinedButton(
+                    onClick = { ejecutarActualizacion(silencioso = false) },
+                    enabled = !actualizando,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.heightIn(min = 36.dp).testTag("oracle_refresh_btn")
+                ) {
+                    if (actualizando) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(stringResource(R.string.v13_refresh_busy), fontSize = 11.sp)
+                    } else {
+                        Text(stringResource(R.string.v13_refresh_btn), fontSize = 11.sp)
+                    }
+                }
+            }
+            avisoSync?.let { msg ->
                 Text(
-                    text = stringResource(R.string.v12_suite_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "${reporte.totalSorteosReales} sorteos reales · ${stringResource(R.string.v12_suite_subtitle)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = msg,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
-        }
-
-        // Navegación principal entre secciones
-        item {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -201,78 +278,90 @@ fun OracleV12SuiteScreen(state: MainUiState) {
                         onClick = { seccion = sec },
                         label = { Text(sec.label, maxLines = 1) },
                         colors = FilterChipDefaults.filterChipColors(),
-                        modifier = Modifier.heightIn(min = 40.dp)
+                        modifier = Modifier.heightIn(min = 38.dp).testTag("oracle_tab_${sec.name}")
                     )
                 }
             }
         }
 
-        // Selector de las 6 loterías (común a las vistas por lotería)
-        if (seccion !in setOf(SuiteSeccion.METODOLOGIA, SuiteSeccion.METRICAS, SuiteSeccion.NOTAS, SuiteSeccion.SEGUIMIENTO)) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    LOTERIAS_V12_ORDEN.filter { it in reporte.loterias }.forEach { lot ->
-                        val cif = reporte.loterias[lot]?.validacion?.cifrasReales ?: 4
-                        FilterChip(
-                            selected = loteriaSel == lot,
-                            onClick = {
-                                loteriaSel = lot
-                                posSel = 0
-                            },
-                            label = { Text("${lot.lowercase().replaceFirstChar { it.uppercase() }} (${cif}D)", maxLines = 1) },
-                            modifier = Modifier.heightIn(min = 38.dp)
-                        )
+        if (seccion == SuiteSeccion.CRUCES) {
+            Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                OracleCrossScreen(state, viewModel, snackbarHostState, onNavigateToTab)
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (seccion !in setOf(SuiteSeccion.METODOLOGIA, SuiteSeccion.METRICAS, SuiteSeccion.NOTAS, SuiteSeccion.SEGUIMIENTO)) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            LOTERIAS_V12_ORDEN.filter { it in repActual.loterias }.forEach { lot ->
+                                val cif = repActual.loterias[lot]?.validacion?.cifrasReales ?: 4
+                                FilterChip(
+                                    selected = loteriaSel == lot,
+                                    onClick = {
+                                        loteriaSel = lot
+                                        posSel = 0
+                                    },
+                                    label = { Text("${lot.lowercase().replaceFirstChar { it.uppercase() }} (${cif}D)", maxLines = 1) },
+                                    modifier = Modifier.heightIn(min = 38.dp)
+                                )
+                            }
+                        }
                     }
                 }
-            }
-        }
 
-        when (seccion) {
-            SuiteSeccion.ORACULO -> item {
-                OracleV12Content(
-                    bundle = bundle,
-                    ensActual = ensActual,
-                    posicionesRecalc = posicionesRecalc,
-                    safePos = safePos,
-                    combos = combosRecalc,
-                    onSelectPos = { posSel = it },
-                    onVerMetodo = { metodoDetalleNombre = it },
-                    onAbrirEnsemble = { seccion = SuiteSeccion.ENSEMBLE }
-                )
-            }
-            SuiteSeccion.ENSEMBLE -> item {
-                EnsembleContent(
-                    ensActual = ensActual,
-                    pesosEstado = pesosEstado,
-                    onReset = {
-                        pesosEstado.keys.forEach { pesosEstado[it] = 1.0 }
-                        repo.guardarPesos(pesosEstado.toMap())
-                    },
-                    onAplicar = {
-                        repo.guardarPesos(pesosEstado.toMap())
+                when (seccion) {
+                    SuiteSeccion.ORACULO -> item {
+                        OracleV12Content(
+                            bundle = bundle,
+                            ensActual = ensActual,
+                            posicionesRecalc = posicionesRecalc,
+                            safePos = safePos,
+                            combos = combosRecalc,
+                            onSelectPos = { posSel = it },
+                            onVerMetodo = { metodoDetalleNombre = it },
+                            onAbrirEnsemble = { seccion = SuiteSeccion.ENSEMBLE }
+                        )
                     }
-                )
-            }
-            SuiteSeccion.HISTORIAL -> item {
-                OracleHistoryContent(bundle = bundle)
-            }
-            SuiteSeccion.ESTADISTICAS -> item {
-                StatsHubContent(reporte = reporte, bundle = bundle, safePos = safePos, onSelectPos = { posSel = it })
-            }
-            SuiteSeccion.SEGUIMIENTO -> item {
-                WatchlistContent(repo = repo, state = state)
-            }
-            SuiteSeccion.NOTAS -> item {
-                NotesContent(repo = repo)
-            }
-            SuiteSeccion.METODOLOGIA -> item {
-                MethodologyContent(bundle = bundle)
-            }
-            SuiteSeccion.METRICAS -> item {
-                MetricsContent(reporte = reporte)
+                    SuiteSeccion.ENSEMBLE -> item {
+                        EnsembleContent(
+                            ensActual = ensActual,
+                            pesosEstado = pesosEstado,
+                            onReset = {
+                                pesosEstado.keys.forEach { pesosEstado[it] = 1.0 }
+                                repo.guardarPesos(pesosEstado.toMap())
+                            },
+                            onAplicar = {
+                                repo.guardarPesos(pesosEstado.toMap())
+                            }
+                        )
+                    }
+                    SuiteSeccion.HISTORIAL -> item {
+                        OracleHistoryContent(bundle = bundle)
+                    }
+                    SuiteSeccion.ESTADISTICAS -> item {
+                        StatsHubContent(reporte = repActual, bundle = bundle, safePos = safePos, onSelectPos = { posSel = it })
+                    }
+                    SuiteSeccion.SEGUIMIENTO -> item {
+                        WatchlistContent(repo = repo, state = state)
+                    }
+                    SuiteSeccion.NOTAS -> item {
+                        NotesContent(repo = repo)
+                    }
+                    SuiteSeccion.METODOLOGIA -> item {
+                        MethodologyContent(bundle = bundle)
+                    }
+                    SuiteSeccion.METRICAS -> item {
+                        MetricsContent(reporte = repActual)
+                    }
+                    SuiteSeccion.CRUCES -> Unit
+                }
             }
         }
     }

@@ -1,4 +1,4 @@
-# Quiniela-Zero v12.0.0
+# Quiniela-Zero v13.0.0
 
 Aplicación Android nativa (Kotlin + Jetpack Compose) y motor estadístico en Python (`quiniela_engine`) para el análisis histórico transparente de **5 loterías oficiales más Quiniela Plus**:
 
@@ -33,13 +33,13 @@ Quiniela-Zero ofrece **sugerencias rankeadas**, **scores normalizados**, **acuer
 7. **Momentum (`momentum`)** — contraste entre ventana corta y ventana larga.
 8. **Entropía (`entropy`)** — aporte de cada dígito a la entropía de Shannon de la posición.
 
-En la app (**Suite v12 → Ensemble**), cada usuario puede ajustar en vivo los pesos de los 8 métodos mediante sliders; el ranking y las combinaciones sugeridas se recalculan respetando el ancho real de cada lotería (`4D`, `3D` o `2D`).
+En la app (**Oráculo → Ensemble**), todo está unificado en una sola pestaña junto a **Cruces 5Q**, **Sugerencias**, **Historial**, **Estadísticas**, **Seguimiento**, **Notas**, **Metodología** y **Métricas**. El reporte estadístico (`oracle_v12_report.json`) se regenera automáticamente en GitHub Actions tras cada actualización diaria del bot y la app lo descarga en vivo sin reinstalar el APK.
 
 ## Métricas reales de calidad (verificadas en CI sobre 39.449 sorteos)
 
 - **Suite Python (`python_engine_tests.yml`):** `41/41` tests aprobados, **`98,11%` cobertura total** (`recommender=100%`, `exporter=100%`, `expected_value=100%`, `frequencies=100%`, `monte_carlo=100%`).
 - **Validación estructural:** `0` duplicados, `0` domingos, `0` turnos inválidos, `0` números inválidos.
-- **Tiempo de generación del reporte completo v12 (`oracle_v12_report.json`):** `9,27 s`.
+- **Tiempo de generación del reporte completo v12 (`oracle_v12_report.json`):** `14,08 s`.
 
 ### Pruebas estadísticas por lotería
 
@@ -61,17 +61,17 @@ En la app (**Suite v12 → Ensemble**), cada usuario puede ajustar en vivo los p
 | Centena (antepenúltima) | 5 | 53,87 | 36 | 0,0282 | No |
 | Millar (primera 4D) | 4 | 25,63 | 27 | 0,5392 | Sí |
 
-### Historial causal walk-forward (150 sorteos reales por lotería · 3.150 evaluaciones de dígito)
+### Historial causal walk-forward (500 sorteos reales por lotería · 10.500 evaluaciones de dígito)
 
 | Lotería | Top-1 (azar 10,0%) | Top-3 (azar 30,0%) | Top-5 (azar 50,0%) | Exacto (azar) | Tiempo ensemble |
 | --- | :---: | :---: | :---: | :---: | :---: |
-| CIUDAD (4D) | 12,00% | 30,00% | 50,83% | 0,67% (0,01%) | 104,2 ms |
-| PROVINCIA (4D) | 9,67% | 29,50% | 51,00% | 0,00% (0,01%) | 106,3 ms |
-| CORDOBA (4D) | 10,83% | 30,33% | 47,50% | 0,00% (0,01%) | 105,7 ms |
-| SANTA FE (4D) | 9,67% | 29,17% | 51,50% | 0,00% (0,01%) | 101,7 ms |
-| MONTEVIDEO (3D) | 10,00% | 29,33% | 51,11% | 0,00% (0,10%) | 45,1 ms |
-| QUINIELA PLUS (2D) | 10,33% | 28,33% | 48,00% | 1,33% (1,00%) | 23,7 ms |
-| **Global ponderado (3.150 evals)** | **10,44%** | **29,56%** | **50,13%** | — | — |
+| CIUDAD (4D) | 10,75% | 30,10% | 49,40% | 0,20% (0,01%) | 92,2 ms |
+| PROVINCIA (4D) | 8,60% | 28,30% | 48,85% | 0,00% (0,01%) | 89,6 ms |
+| CORDOBA (4D) | 9,80% | 29,20% | 48,35% | 0,00% (0,01%) | 93,8 ms |
+| SANTA FE (4D) | 9,90% | 29,35% | 50,95% | 0,00% (0,01%) | 100,2 ms |
+| MONTEVIDEO (3D) | 10,27% | 29,60% | 51,47% | 0,00% (0,10%) | 39,7 ms |
+| QUINIELA PLUS (2D) | 10,60% | 29,30% | 48,80% | 1,40% (1,00%) | 21,2 ms |
+| **Global ponderado (10.500 evals)** | **9,91%** | **29,30%** | **49,63%** | — | — |
 
 > **Por qué Top-5 ronda el 50%:** elegir 5 dígitos sobre 10 posibles cubre exactamente la mitad del espacio uniforme (`5/10 = 50%`). Elegir 1 dígito (Top-1) rinde ~10% y elegir 3 (Top-3) rinde ~30%, en línea con el azar estadístico esperado en un proceso uniforme.
 
@@ -104,6 +104,6 @@ python -m engine.quiniela_engine.reports.exporter --out android/app/src/main/ass
 
 # Tests JVM Android y compilación Release
 cd android
-gradle testDebugUnitTest --no-daemon
+gradle testDebugUnitTest compileDebugAndroidTestKotlin --no-daemon
 gradle assembleRelease --no-daemon
 ```

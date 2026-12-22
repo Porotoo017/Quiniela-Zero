@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Quiniela-Zero</string>
-    <string name="v12_suite_title">Suite Estadística v12</string>
-    <string name="v12_suite_subtitle">8 métodos, ensemble ponderado y métricas reales</string>
+    <string name="v12_suite_title">Oráculo Estadístico</string>
+    <string name="v12_suite_subtitle">8 métodos, cruces 5Q, ensemble y métricas reales</string>
     <string name="v12_oracle_title">Sugerencias del Oráculo</string>
     <string name="v12_oracle_desc">Ranking estadístico basado en análisis histórico y acuerdo entre métodos.</string>
     <string name="v12_oracle_cta_detail">Ver detalle por método</string>
@@ -27,4 +27,11 @@
     <string name="v12_stats_patterns">Patrones</string>
     <string name="v12_stats_compare">Comparación</string>
     <string name="v12_stats_ev">Valor Esperado</string>
+    <string name="v13_refresh_btn">Actualizar</string>
+    <string name="v13_refresh_busy">Actualizando…</string>
+    <string name="v13_origin_remote">Actualizado en línea</string>
+    <string name="v13_origin_local">Integrado en la app</string>
+    <string name="v13_refresh_ok">Análisis actualizado</string>
+    <string name="v13_refresh_same">Ya tenés el análisis más reciente</string>
+    <string name="v13_refresh_err">Sin conexión; se mantiene el análisis local</string>
 </resources>
