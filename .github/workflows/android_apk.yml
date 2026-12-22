@@ -68,10 +68,11 @@ jobs:
       - name: Publicar APK en GitHub Release (descarga directa 1 clic)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v11.1.0
-          name: Quiniela-Zero v11.1 (APK Android)
+          tag_name: v12.0.0
+          name: Quiniela-Zero v12.0 (APK Android)
           body: |
             Compilación automática verificada de **Quiniela-Zero**.
-            - Incluye historial completo precargado de Provincia, Ciudad y Quiniela Plus + sincronización automática diaria.
+            - Suite Estadística v12 integrada: 8 métodos de scoring, ensemble configurable, historial causal walk-forward real, pruebas estadísticas (χ², Wilson, Monte Carlo 100k, homogeneidad), seguimiento, notas y metodología.
+            - 39,449 sorteos reales actualizados al 21/12/2026 (respetando cifras reales: 4 AR, 3 Montevideo, 2 Quiniela Plus) + sincronización automática diaria.
             - Descargá `Quiniela-Zero.apk`, habilitá "Instalar apps desconocidas" en Android y tocá el archivo para instalar.
           files: Quiniela-Zero.apk

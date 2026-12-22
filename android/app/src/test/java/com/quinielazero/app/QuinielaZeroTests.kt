@@ -38,10 +38,16 @@ import com.quinielazero.app.data.local.SorteoDao
 import com.quinielazero.app.data.local.SorteoEntity
 import com.quinielazero.app.notifications.NotificationContentBuilder
 import com.quinielazero.app.notifications.NotificationScheduler
+import com.quinielazero.app.v12.data.repository.OracleV12Parser
+import com.quinielazero.app.v12.data.repository.OracleV12Math
+import com.quinielazero.app.v12.data.model.MetodoScoreV12
+import com.quinielazero.app.v12.data.model.EnsembleResultV12
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -802,6 +808,89 @@ class QuinielaZeroTests {
         val normMv = normalizeMontevideoNumbers(rawMv)
         assertEquals("0856", normMv.first())
         assertTrue(normMv.all { it.startsWith("0") })
+    }
+    @Test
+    fun v12EtiquetaConfianzaYValorEsperado() {
+        assertEquals("Alta", OracleV12Math.etiquetaConfianza(0.50))
+        assertEquals("Alta", OracleV12Math.etiquetaConfianza(0.75))
+        assertEquals("Media", OracleV12Math.etiquetaConfianza(0.25))
+        assertEquals("Baja", OracleV12Math.etiquetaConfianza(0.24))
+
+        val ev = OracleV12Math.calcularEV(cifras = 2, alcance = 1, valorResultado = 70.0, costoUnitario = 1.0)
+        assertNotNull(ev)
+        assertEquals(0.01, ev!!.probabilidad, 1e-9)
+        assertEquals(-0.30, ev.valorEsperado, 1e-9)
+        assertEquals(100.0, ev.valorEquilibrio, 1e-9)
+        assertNull(OracleV12Math.calcularEV(cifras = 2, alcance = 1, valorResultado = 70.0, costoUnitario = 0.0))
+        assertNull(OracleV12Math.calcularEV(cifras = 5, alcance = 1, valorResultado = 70.0, costoUnitario = 1.0))
+    }
+
+    @Test
+    fun v12RecalcularEnsembleYCombinacionesPorCifrasReales() {
+        val m1 = MetodoScoreV12(
+            nombre = "frequency",
+            descripcion = "frecuencia",
+            scores = listOf(1.0, 0.2, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            ranking = listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
+            pesoNormalizado = 0.5,
+            explicacion = ""
+        )
+        val m2 = MetodoScoreV12(
+            nombre = "recency",
+            descripcion = "recencia",
+            scores = listOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.2, 0.3, 1.0),
+            ranking = listOf(9, 8, 7, 6, 5, 4, 3, 2, 1, 0),
+            pesoNormalizado = 0.5,
+            explicacion = ""
+        )
+        val base = EnsembleResultV12(
+            loteria = "MONTEVIDEO",
+            posicion = 0,
+            etiqueta = "Cabeza",
+            scoresFinales = List(10) { 0.5 },
+            ranking = (0..9).toList(),
+            agreementTop3 = List(10) { 0.0 },
+            confianzaPorDigito = List(10) { "Baja" },
+            metodosRespaldo = List(10) { emptyList() },
+            detalleMetodos = listOf(m1, m2),
+            nSorteos = 100,
+            ventana = 100,
+            tiempoMs = 1.0
+        )
+
+        val prefFreq = OracleV12Math.recalcularEnsemble(base, mapOf("frequency" to 4.0, "recency" to 0.0))
+        assertEquals(0, prefFreq.ranking.first())
+        assertEquals(1.0, prefFreq.detalleMetodos.sumOf { it.pesoNormalizado }, 1e-9)
+
+        val prefRec = OracleV12Math.recalcularEnsemble(base, mapOf("frequency" to 0.0, "recency" to 4.0))
+        assertEquals(9, prefRec.ranking.first())
+        assertEquals(1.0, prefRec.detalleMetodos.sumOf { it.pesoNormalizado }, 1e-9)
+
+        // Combinaciones respetan cifras reales: 4 AR, 3 MV, 2 Plus
+        val pos4 = List(4) { prefFreq }
+        assertTrue(OracleV12Math.recalcularCombinaciones(pos4, listOf(0, 1, 2, 3), topN = 3).all { it.numero.length == 4 })
+        assertTrue(OracleV12Math.recalcularCombinaciones(pos4, listOf(1, 2, 3), topN = 3).all { it.numero.length == 3 })
+        assertTrue(OracleV12Math.recalcularCombinaciones(pos4, listOf(2, 3), topN = 3).all { it.numero.length == 2 })
+    }
+
+    @Test
+    fun v12ParserProcesaReporteJsonRealOValido() {
+        val assetFile = java.io.File("src/main/assets/oracle_v12_report.json")
+        if (assetFile.exists()) {
+            val report = OracleV12Parser.parse(assetFile.readText(Charsets.UTF_8))
+            assertTrue(report.loterias.containsKey("CIUDAD"))
+            assertTrue(report.loterias.containsKey("PROVINCIA"))
+            assertTrue(report.loterias.containsKey("CORDOBA"))
+            assertTrue(report.loterias.containsKey("SANTA FE"))
+            assertTrue(report.loterias.containsKey("MONTEVIDEO"))
+            assertTrue(report.loterias.containsKey("QUINIELA PLUS"))
+            assertEquals(4, report.loterias["CIUDAD"]!!.cifras)
+            assertEquals(3, report.loterias["MONTEVIDEO"]!!.cifras)
+            assertEquals(2, report.loterias["QUINIELA PLUS"]!!.cifras)
+            assertTrue(report.loterias["MONTEVIDEO"]!!.recomendacion.combinaciones.all { it.numero.length == 3 })
+            assertTrue(report.loterias["QUINIELA PLUS"]!!.recomendacion.combinaciones.all { it.numero.length == 2 })
+            assertTrue(report.loterias["CIUDAD"]!!.recomendacion.combinaciones.all { it.numero.length == 4 })
+        }
     }
 }
 

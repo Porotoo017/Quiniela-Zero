@@ -1,4 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Quiniela-Zero</string>
+    <string name="v12_suite_title">Suite Estadística v12</string>
+    <string name="v12_suite_subtitle">8 métodos, ensemble ponderado y métricas reales</string>
+    <string name="v12_oracle_title">Sugerencias del Oráculo</string>
+    <string name="v12_oracle_desc">Ranking estadístico basado en análisis histórico y acuerdo entre métodos.</string>
+    <string name="v12_oracle_cta_detail">Ver detalle por método</string>
+    <string name="v12_ensemble_title">Ensemble ponderado</string>
+    <string name="v12_ensemble_apply">Aplicar configuración</string>
+    <string name="v12_ensemble_reset">Ponderaciones iguales</string>
+    <string name="v12_history_title">Rendimiento histórico del oráculo</string>
+    <string name="v12_history_desc">Comparación honesta entre coincidencias observadas y el porcentaje esperado por azar.</string>
+    <string name="v12_confidence_label">Confianza (acuerdo entre métodos)</string>
+    <string name="v12_methodology_title">Metodología</string>
+    <string name="v12_methodology_intro">El oráculo combina 8 métodos de scoring estadístico normalizados en [0, 1]. No formula pronósticos infalibles: ordena sugerencias según el acuerdo histórico relativo entre métodos.</string>
+    <string name="v12_methodology_confidence">El nivel de confianza (Alta / Media / Baja) se deriva únicamente del porcentaje de métodos que ubican el dígito dentro de su top 3. Es un indicador relativo de consenso, no una probabilidad.</string>
+    <string name="v12_methodology_ev">El Valor Esperado (EV) es un concepto estadístico independiente disponible únicamente en la sección Estadísticas. No interviene en scores, rankings ni sugerencias del oráculo.</string>
+    <string name="v12_metrics_title">Métricas de calidad</string>
+    <string name="v12_ev_title">Valor Esperado (Estadísticas)</string>
+    <string name="v12_ev_formula">EV = (probabilidad × valor resultado) − costo unitario</string>
+    <string name="v12_watchlist_title">Lista de seguimiento</string>
+    <string name="v12_notes_title">Notas personales</string>
+    <string name="v12_stats_randomness">Aleatoriedad</string>
+    <string name="v12_stats_frequencies">Frecuencias</string>
+    <string name="v12_stats_monte_carlo">Monte Carlo</string>
+    <string name="v12_stats_patterns">Patrones</string>
+    <string name="v12_stats_compare">Comparación</string>
+    <string name="v12_stats_ev">Valor Esperado</string>
 </resources>

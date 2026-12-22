@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.AutoGraph
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -153,6 +154,7 @@ import com.quinielazero.app.ui.theme.NumericDisplayStyle
 import com.quinielazero.app.ui.theme.ObsidianBg
 import com.quinielazero.app.ui.theme.PendingAmber
 import com.quinielazero.app.ui.theme.VerifiedGreen
+import com.quinielazero.app.v12.ui.screens.OracleV12SuiteScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -169,6 +171,7 @@ enum class AppTab(
     HISTORIAL("Historial", "Historial Oficial", "Extractos de las 5 quinielas", Icons.Outlined.History),
     SIGNIFICADOS("Sueños", "Números y Sueños", "Tabla tradicional del 00 al 99", Icons.Outlined.MenuBook),
     JUGADAS("Jugadas", "Mis Boletas", "Control cifrado y presupuesto", Icons.Outlined.ConfirmationNumber),
+    SUITE_V12("Suite v12", "Suite Estadística", "8 métodos, ensemble y métricas reales", Icons.Outlined.Analytics),
     AJUSTES("Ajustes", "Fuentes y Ajustes", "Tema, feriados y alertas", Icons.Outlined.Settings);
 
     companion object {
@@ -541,6 +544,7 @@ private fun TabContent(
             AppTab.PLUS -> QuinielaPlusScreen(state, viewModel)
             AppTab.SIGNIFICADOS -> SignificadosScreen(state, viewModel, isTablet, onNavigateToTab)
             AppTab.JUGADAS -> MisJugadasScreen(state, viewModel)
+            AppTab.SUITE_V12 -> OracleV12SuiteScreen(state)
             AppTab.AJUSTES -> FuentesYAjustesScreen(state, viewModel, onRequestNotificationPermission)
         }
     }
@@ -671,8 +675,13 @@ fun EstimacionesScreen(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        TextButton(onClick = { onNavigateToTab(AppTab.ORACULO) }) {
-                            Text("Ver Oráculo", fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            TextButton(onClick = { onNavigateToTab(AppTab.SUITE_V12) }) {
+                                Text("Suite v12", fontSize = 12.sp)
+                            }
+                            TextButton(onClick = { onNavigateToTab(AppTab.ORACULO) }) {
+                                Text("Ver Oráculo", fontSize = 12.sp)
+                            }
                         }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
