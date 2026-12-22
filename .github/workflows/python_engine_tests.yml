@@ -1,0 +1,37 @@
+name: Python Engine Tests & Stats Audit
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "engine/**"
+      - "tests/**"
+      - "requirements.txt"
+      - ".github/workflows/python_engine_tests.yml"
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  test-engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias estadísticas y pytest
+        run: pip install -r requirements.txt pytest pytest-cov
+
+      - name: Ejecutar suite pytest con cobertura >= 90%
+        run: |
+          PYTHONPATH=engine pytest tests/test_loader_validator.py tests/test_randomness.py tests/test_frequencies.py tests/test_monte_carlo.py tests/test_expected_value.py tests/test_patterns.py tests/test_compare.py             --cov=engine/quiniela_engine             --cov-report=term-missing             --cov-fail-under=90
+
+      - name: Ejecutar auditoría estadística real (39.400+ sorteos)
+        run: PYTHONPATH=engine python -m quiniela_engine.stats.report_cli
