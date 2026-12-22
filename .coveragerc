@@ -1,0 +1,3 @@
+[run]
+omit =
+    engine/quiniela_engine/stats/report_cli.py

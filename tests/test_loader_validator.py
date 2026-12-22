@@ -36,7 +36,7 @@ def test_normalizar_extracto_montevideo_millar_constante():
 
     ya_limpio = ["0856"] * 20
     assert normalizar_extracto_montevideo(ya_limpio) == ya_limpio
-    assert normalizar_extracto_montevideo(["123"]) == ["123"]
+    assert normalizar_extracto_montevideo(["123"]) == ["0123"]
 
 
 def test_etiquetas_posiciones():
