@@ -13,8 +13,8 @@ android {
         applicationId = "com.quinielazero.oficial"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "13.1.0"
+        versionCode = 24
+        versionName = "14.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -100,6 +100,10 @@ dependencies {
     // Networking & HTML parsing
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jsoup:jsoup:1.18.1")
+
+    // Escáner de boletas offline (OCR texto + código de barras)
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
 
     // Encrypted storage (Android Keystore + AES-256)
     implementation("androidx.security:security-crypto:1.1.0-alpha06")

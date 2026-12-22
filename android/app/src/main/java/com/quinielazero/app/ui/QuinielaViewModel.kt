@@ -616,7 +616,14 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun addTicket(jurisdiccion: Jurisdiccion, turno: TurnoSorteo, rawNumbers: String, montoArs: Double) {
+    fun addTicket(
+        jurisdiccion: Jurisdiccion,
+        turno: TurnoSorteo,
+        rawNumbers: String,
+        montoArs: Double,
+        fechaIso: String = calendarProvider.todayArgentina().toString(),
+        codigoBarras: String = ""
+    ) {
         if (turno !in jurisdiccion.turnosOficiales()) {
             toastMessage.value = "${jurisdiccion.label} no sortea en turno ${turno.label}."
             return
@@ -629,18 +636,18 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
             toastMessage.value = "Ingresá al menos un número válido de 2 a 4 cifras."
             return
         }
-        val hoy = calendarProvider.todayArgentina().toString()
         val boleta = BoletaJugada(
             id = UUID.randomUUID().toString(),
-            fechaIso = hoy,
+            fechaIso = fechaIso,
             jurisdiccion = jurisdiccion,
             turno = turno,
             numeros = cleanNums,
-            montoArs = montoArs.coerceAtLeast(0.0)
+            montoArs = montoArs.coerceAtLeast(0.0),
+            codigoBarras = codigoBarras.trim()
         )
-        val updated = listOf(boleta) + ticketsState.value
-        ticketsState.value = updated
-        viewModelScope.launch(Dispatchers.IO) { ticketStore.saveTickets(updated) }
+        val merged = evaluateTicketsAgainstDraws(listOf(boleta) + ticketsState.value, uiState.value.allDraws)
+        ticketsState.value = merged
+        viewModelScope.launch(Dispatchers.IO) { ticketStore.saveTickets(merged) }
         toastMessage.value = "Boleta guardada de forma cifrada."
     }
 

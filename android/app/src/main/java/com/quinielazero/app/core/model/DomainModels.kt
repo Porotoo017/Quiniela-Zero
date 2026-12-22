@@ -231,7 +231,8 @@ data class BoletaJugada(
     val numeros: List<String>,
     val montoArs: Double,
     val aciertos: List<String> = emptyList(),
-    val controlado: Boolean = false
+    val controlado: Boolean = false,
+    val codigoBarras: String = ""
 )
 
 data class PlusEvaluacion(

@@ -39,6 +39,7 @@ import com.quinielazero.app.data.local.SorteoEntity
 import com.quinielazero.app.notifications.NotificationContentBuilder
 import com.quinielazero.app.notifications.NotificationScheduler
 import com.quinielazero.app.v12.data.repository.OracleV12Parser
+import com.quinielazero.app.core.scanner.TicketScanParser
 import com.quinielazero.app.v12.data.repository.OracleV12CacheLogic
 import com.quinielazero.app.v12.data.repository.OracleV12Math
 import com.quinielazero.app.v12.data.model.MetodoScoreV12
@@ -976,6 +977,83 @@ class QuinielaZeroTests {
         assertFalse(cal.isTurnPublishedWindow(Jurisdiccion.PROVINCIA, today, TurnoSorteo.NOCTURNA, now1220))
         assertFalse(cal.isTurnPublishedWindow(Jurisdiccion.PROVINCIA, today.plusDays(1), TurnoSorteo.LA_PREVIA, now1220))
         assertTrue(cal.isTurnPublishedWindow(Jurisdiccion.PROVINCIA, today.minusDays(1), TurnoSorteo.NOCTURNA, now1220))
+    }
+    @Test
+    fun v14TicketScanParserTodasLas5LoteriasYPlus() {
+        // 1. Provincia 4D con Cabeza y código de barras
+        val txtProv = """
+            LOTERIA DE LA PROVINCIA - IPLYC
+            Agencia 12345 · Tel 1144556677
+            Sorteo: 22/12/2026  NOCTURNA
+            A LA CABEZA
+            4820 32 $500
+            Total $500
+        """.trimIndent()
+        val rProv = TicketScanParser.parseTicketText(txtProv, barcode = "77901234567890")
+        assertEquals(Jurisdiccion.PROVINCIA, rProv.loteria)
+        assertEquals(TurnoSorteo.NOCTURNA, rProv.turno)
+        assertEquals("2026-12-22", rProv.fechaIso)
+        assertEquals(1, rProv.alcanceSugerido)
+        assertEquals("77901234567890", rProv.codigoBarras)
+        assertTrue(rProv.numerosCandidatos.contains("4820"))
+        assertTrue(rProv.numerosCandidatos.contains("32"))
+        assertFalse(rProv.numerosCandidatos.contains("12345"))
+
+        // 2. Montevideo 3D (respeta solo Vespertina / Nocturna)
+        val txtMv = """
+            QUINIELA DE MONTEVIDEO
+            Fecha 21/12/2026  VESPERTINA
+            A los 5
+            0371  856  71
+        """.trimIndent()
+        val rMv = TicketScanParser.parseTicketText(txtMv)
+        assertEquals(Jurisdiccion.MONTEVIDEO, rMv.loteria)
+        assertEquals(TurnoSorteo.VESPERTINA, rMv.turno)
+        assertEquals(5, rMv.alcanceSugerido)
+        assertTrue(rMv.numerosCandidatos.all { it.length in 2..3 })
+        assertTrue(rMv.numerosCandidatos.contains("371"))
+
+        // 3. Montevideo bloquea turno no permitido (La Previa)
+        val txtMvBad = "MONTEVIDEO 21/12/2026 LA PREVIA 371"
+        assertNull(TicketScanParser.parseTicketText(txtMvBad).turno)
+
+        // 4. Quiniela Plus (8 números de 2 cifras)
+        val txtPlus = """
+            QUINIELA PLUS - 21/12/2026
+            05-14-21-33-48-65-72-89
+            Valor $1000
+        """.trimIndent()
+        val rPlus = TicketScanParser.parseTicketText(txtPlus, barcode = "9900112233")
+        assertTrue(rPlus.esQuinielaPlus)
+        assertEquals(Jurisdiccion.PROVINCIA, rPlus.loteria)
+        assertEquals(TurnoSorteo.NOCTURNA, rPlus.turno)
+        assertEquals(listOf("05", "14", "21", "33", "48", "65", "72", "89"), rPlus.numerosCandidatos)
+
+        // 5. Verificación real contra extracto 5 loterías (Cabeza, pos #4) y Plus
+        val sorteoProv = SorteoDomain(
+            id = 1L,
+            loteria = Jurisdiccion.PROVINCIA,
+            fechaIso = "2026-12-22",
+            turno = TurnoSorteo.NOCTURNA,
+            numeros = listOf("4820", "1132", "5501", "7732") + sample20(6000).drop(4),
+            estado = EstadoVerificacion.VERIFICADO
+        )
+        val chk1 = TicketScanParser.evaluarBoletaEnExtracto(listOf("4820", "32"), alcance = 1, sorteo = sorteoProv)
+        assertTrue(chk1.sorteoEncontrado)
+        assertEquals(1, chk1.aciertos.size)
+        assertEquals(1, chk1.aciertos.first().posicionPremio)
+
+        val chk5 = TicketScanParser.evaluarBoletaEnExtracto(listOf("4820", "32"), alcance = 5, sorteo = sorteoProv)
+        assertEquals(3, chk5.aciertos.size) // 4820 (#1), 32->1132 (#2), 32->7732 (#4)
+
+        val sorteoPlus = PlusSorteo(
+            fechaIso = "2026-12-21",
+            numerosPlus = listOf("05", "14", "21", "33", "99", "88", "77", "66", "55", "44", "10", "11", "12", "13", "15", "16", "17", "18", "19", "20"),
+            numerosCompletos4 = emptyList()
+        )
+        val (foundPlus, hitsPlus) = TicketScanParser.evaluarPlusEnExtracto(rPlus.numerosCandidatos, sorteoPlus)
+        assertTrue(foundPlus)
+        assertEquals(listOf("05", "14", "21", "33"), hitsPlus)
     }
 }
 

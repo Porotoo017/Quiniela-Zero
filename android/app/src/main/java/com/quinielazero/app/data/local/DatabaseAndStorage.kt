@@ -336,7 +336,8 @@ class EncryptedTicketStore(context: Context) {
                     numeros = (0 until nums.length()).map { nums.getString(it) },
                     montoArs = o.optDouble("montoArs", 0.0),
                     aciertos = (0 until hits.length()).map { hits.getString(it) },
-                    controlado = o.optBoolean("controlado", false)
+                    controlado = o.optBoolean("controlado", false),
+                    codigoBarras = o.optString("codigoBarras", "")
                 )
             }
         }.getOrElse { emptyList() }
@@ -355,6 +356,7 @@ class EncryptedTicketStore(context: Context) {
                     put("montoArs", t.montoArs)
                     put("aciertos", JSONArray(t.aciertos))
                     put("controlado", t.controlado)
+                    put("codigoBarras", t.codigoBarras)
                 }
             )
         }

@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -100,6 +101,7 @@ import com.quinielazero.app.core.plus.PlusSubTab
 import com.quinielazero.app.core.plus.VentanaPlus
 import com.quinielazero.app.ui.MainUiState
 import com.quinielazero.app.ui.QuinielaViewModel
+import com.quinielazero.app.ui.components.TicketScannerDialog
 import com.quinielazero.app.ui.components.GlassCard
 import com.quinielazero.app.ui.components.GoldNumberPill
 import com.quinielazero.app.ui.components.LuckyBannerCard
@@ -478,6 +480,24 @@ private fun ControlDeJugadasSection(
     var filtroFechaTxt by remember { mutableStateOf("") }
 
     var showRulesDialog by remember { mutableStateOf(false) }
+    var showPlusScanner by remember { mutableStateOf(false) }
+
+    if (showPlusScanner) {
+        TicketScannerDialog(
+            initialPlusMode = true,
+            defaultFechaIso = plus.defaultFechaIso.ifBlank { "2026-12-22" },
+            allDraws = state.allDraws,
+            plusHistory = plus.historial,
+            onDismiss = { showPlusScanner = false },
+            onLoadPlusTicket = { sFecha, sNums8, sBarcode ->
+                fechaTxt = formatFechaAr(sFecha)
+                manualNumsTxt = sNums8.joinToString(" ")
+                if (sBarcode.isNotBlank()) {
+                    notasTxt = if (notasTxt.isBlank()) "Código: $sBarcode" else "$notasTxt · Código: $sBarcode"
+                }
+            }
+        )
+    }
 
     // Sincronizar campos al entrar en modo edición
     LaunchedEffect(editing?.id) {
@@ -756,16 +776,28 @@ private fun ControlDeJugadasSection(
                             Text("Cancelar edición", color = AlertRed)
                         }
                     } else {
-                        Button(
-                            onClick = {
-                                seed++
-                                viewModel.autocompletarPlusDesdeMotor(seed)
-                                manualNumsTxt = ""
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color(0xFF04140D)),
-                            modifier = Modifier.heightIn(min = 40.dp)
-                        ) {
-                            Text("Cambiar sugerencia")
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = { showPlusScanner = true },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                modifier = Modifier.heightIn(min = 40.dp)
+                            ) {
+                                Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Escanear", fontSize = 11.sp)
+                            }
+                            Button(
+                                onClick = {
+                                    seed++
+                                    viewModel.autocompletarPlusDesdeMotor(seed)
+                                    manualNumsTxt = ""
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color(0xFF04140D)),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.heightIn(min = 40.dp)
+                            ) {
+                                Text("Sugerir", fontSize = 11.sp)
+                            }
                         }
                     }
                 }

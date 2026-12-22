@@ -54,6 +54,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarOutline
@@ -153,6 +154,7 @@ import com.quinielazero.app.ui.theme.NumericDisplayStyle
 import com.quinielazero.app.ui.theme.ObsidianBg
 import com.quinielazero.app.ui.theme.PendingAmber
 import com.quinielazero.app.ui.theme.VerifiedGreen
+import com.quinielazero.app.ui.components.TicketScannerDialog
 import com.quinielazero.app.v12.ui.screens.OracleV12SuiteScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1628,6 +1630,20 @@ fun MisJugadasScreen(
     var turno by remember { mutableStateOf(TurnoSorteo.NOCTURNA) }
     var numsInput by remember { mutableStateOf("") }
     var montoInput by remember { mutableStateOf("500") }
+    var showScanner by remember { mutableStateOf(false) }
+
+    if (showScanner) {
+        TicketScannerDialog(
+            initialPlusMode = false,
+            defaultFechaIso = state.calendarStatus?.date?.toString() ?: "2026-12-22",
+            allDraws = state.allDraws,
+            plusHistory = state.plusModule.historial,
+            onDismiss = { showScanner = false },
+            onSaveRegularTicket = { sJur, sTurno, sFecha, sNums, sMonto, sBarcode ->
+                viewModel.addTicket(sJur, sTurno, sNums, sMonto, fechaIso = sFecha, codigoBarras = sBarcode)
+            }
+        )
+    }
 
     val totalHoy = remember(state.tickets, state.calendarStatus) {
         val hoy = state.calendarStatus?.date?.toString().orEmpty()
@@ -1669,7 +1685,22 @@ fun MisJugadasScreen(
 
         item {
             GlassCard {
-                Text("Registrar boleta física", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Registrar boleta física", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                    OutlinedButton(
+                        onClick = { showScanner = true },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.heightIn(min = 38.dp)
+                    ) {
+                        Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Escanear", fontSize = 12.sp)
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1739,6 +1770,9 @@ fun MisJugadasScreen(
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text("${ticket.jurisdiccion.label} · ${ticket.turno.label} (${formatFechaAr(ticket.fechaIso)})", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                         Text("Apostado: $ ${ticket.montoArs.toInt()} ARS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (ticket.codigoBarras.isNotBlank()) {
+                            Text("Ticket / Código: ${ticket.codigoBarras}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         Spacer(Modifier.height(6.dp))
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
