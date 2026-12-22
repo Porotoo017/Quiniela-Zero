@@ -15,7 +15,7 @@ on:
 jobs:
   test-engine:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -29,9 +29,15 @@ jobs:
       - name: Instalar dependencias estadísticas y pytest
         run: pip install -r requirements.txt pytest pytest-cov
 
-      - name: Ejecutar suite pytest con cobertura >= 90%
+      - name: Ejecutar suite pytest Fase 1 y 2 (cobertura >= 90%)
         run: |
-          PYTHONPATH=engine pytest tests/test_loader_validator.py tests/test_randomness.py tests/test_frequencies.py tests/test_monte_carlo.py tests/test_expected_value.py tests/test_patterns.py tests/test_compare.py             --cov=engine/quiniela_engine             --cov-report=term-missing             --cov-fail-under=90
+          PYTHONPATH=engine pytest tests/test_loader_validator.py tests/test_randomness.py tests/test_frequencies.py tests/test_monte_carlo.py tests/test_expected_value.py tests/test_patterns.py tests/test_compare.py tests/test_oracle_methods.py tests/test_ensemble.py tests/test_recommender.py tests/test_history.py tests/test_exporter.py             --cov=engine/quiniela_engine --cov-config=.coveragerc             --cov-report=term-missing             --cov-fail-under=90
 
-      - name: Ejecutar auditoría estadística real (39.400+ sorteos)
-        run: PYTHONPATH=engine python -m quiniela_engine.stats.report_cli
+      - name: Generar reporte JSON real para Android (39.449+ sorteos)
+        run: PYTHONPATH=engine python -m quiniela_engine.reports.exporter
+
+      - name: Subir artefacto oracle_v12_report.json
+        uses: actions/upload-artifact@v4
+        with:
+          name: oracle-v12-report
+          path: android/app/src/main/assets/oracle_v12_report.json
