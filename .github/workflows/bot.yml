@@ -20,7 +20,7 @@ permissions:
 jobs:
   scrape:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -50,11 +50,15 @@ jobs:
             echo "cambios=0" >> $GITHUB_OUTPUT
           fi
 
-      - name: Commit de DB, CSVs históricos y Snapshot Móvil
+      - name: Regenerar reporte estadístico Oracle v13 (backtest 500 sorteos)
+        if: steps.run.outputs.cambios == '1' || github.event_name == 'workflow_dispatch'
+        run: PYTHONPATH=engine python -m quiniela_engine.reports.exporter
+
+      - name: Commit de DB, CSVs históricos, Snapshot Móvil y Reporte Oracle v13
         run: |
           git config user.name "quiniela-bot"
           git config user.email "bot@users.noreply.github.com"
-          git add quiniela_pro.db provincia_completo.csv ciudad_completo.csv sync_snapshot.json resultados.txt fallos_consecutivos.txt
+          git add quiniela_pro.db provincia_completo.csv ciudad_completo.csv sync_snapshot.json resultados.txt fallos_consecutivos.txt android/app/src/main/assets/oracle_v12_report.json
           if ! git diff --staged --quiet; then
             git commit -m "data: actualización automática Provincia y Ciudad $(date -u +%Y-%m-%dT%H:%M)"
             git push

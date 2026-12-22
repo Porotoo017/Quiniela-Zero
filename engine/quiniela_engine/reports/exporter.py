@@ -30,7 +30,7 @@ def _serializar_dict_int(obj):
 def generar_reporte_json(
     directorio_raiz: str | Path,
     n_sim_mc: int = 100_000,
-    n_eval_wf: int = 150,
+    n_eval_wf: int = 500,
 ) -> dict:
     """Genera un diccionario JSON completo (sin datos monetarios en el Oráculo)."""
     t0 = time.perf_counter()
@@ -68,7 +68,7 @@ def generar_reporte_json(
     total_sorteos_5 = sum(len(df) for k, df in dfs.items() if k != "QUINIELA PLUS")
 
     return {
-        "version_motor": "12.0.0",
+        "version_motor": "13.0.0",
         "generado_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "total_sorteos_reales": int(total_sorteos_5),
         "tiempo_total_seg": round(duracion_s, 2),
@@ -81,7 +81,7 @@ def guardar_reporte_android(
     directorio_raiz: str | Path,
     ruta_salida: str | Path | None = None,
     n_sim_mc: int = 100_000,
-    n_eval_wf: int = 150,
+    n_eval_wf: int = 500,
 ) -> Path:
     """Genera y escribe el JSON offline en `android/app/src/main/assets/oracle_v12_report.json`."""
     raiz = Path(directorio_raiz)
@@ -94,11 +94,11 @@ def guardar_reporte_android(
 
 def main() -> None:
     raiz = Path(__file__).resolve().parents[3]
-    out = guardar_reporte_android(raiz, n_sim_mc=100_000, n_eval_wf=150)
+    out = guardar_reporte_android(raiz, n_sim_mc=100_000, n_eval_wf=500)
     datos = json.loads(out.read_text(encoding="utf-8"))
     print(f"EXPORTADO OK: {out} ({out.stat().st_size / 1024:.1f} KB)")
     print(f"Total sorteos reales: {datos['total_sorteos_reales']} | Tiempo total: {datos['tiempo_total_seg']}s")
-    print("\n=== RESUMEN WALK-FORWARD CAUSAL REAL (150 sorteos c/u) ===")
+    print("\n=== RESUMEN WALK-FORWARD CAUSAL REAL (500 sorteos c/u) ===")
     for nombre, p in datos["loterias"].items():
         wf = p["historial_causal"]
         pos_mean = sum(wf["pct_por_posicion"].values()) / len(wf["pct_por_posicion"])
