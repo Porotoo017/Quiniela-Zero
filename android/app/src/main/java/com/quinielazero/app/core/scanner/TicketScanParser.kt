@@ -149,9 +149,12 @@ object TicketScanParser {
             // Ignora montos, fechas, horas y códigos largos antes de extraer números jugados
             val stripped = line
                 .replace(MONEY_RE, " ")
-                .replace(DATE_ISO, " ")
-                .replace(DATE_DMY4, " ")
-                .replace(DATE_DMY2, " ")
+                .replace(DATE_ISO) { m -> if (esFechaValida(m.value)) " " else m.value }
+                .replace(DATE_DMY4) { m -> if (parseDateIso(m.value) != null) " " else m.value }
+                .replace(DATE_DMY2) { m ->
+                    // Solo borrar fechas reales con barra '/' para no comer tiras de Quiniela Plus tipo 05-14-21
+                    if ('/' in m.value && parseDateIso(m.value) != null) " " else m.value
+                }
                 .replace(TIME_RE, " ")
                 .replace(LONG_CODE_RE, " ")
             for (m in NUM_2_4.findAll(stripped)) {
