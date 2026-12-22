@@ -356,9 +356,11 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
             // Siembra atómica única en IO antes de sincronizar red, para arranque instantáneo sin locks
             withContext(Dispatchers.IO) {
                 runCatching { HistorialBootstrap(getApplication(), db).ensureSeededFromAssets() }
+                runCatching { dataSourcesManager.purgeInvalidStoredDraws() }
                 plusInitStarted = true
                 runCatching {
                     plusBootstrap.ensureInitialized()
+                    plusBootstrap.purgeInvalidAutoRows()
                     val seededDraws = db.sorteoDao().getAllOnce().mapNotNull { it.toDomain() }
                     plusBootstrap.syncFromNocturnaProvincia(seededDraws)
                 }

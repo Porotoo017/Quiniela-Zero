@@ -125,6 +125,9 @@ interface SorteoDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<SorteoEntity>)
+
+    @Query("DELETE FROM sorteos WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
 }
 
 @Dao

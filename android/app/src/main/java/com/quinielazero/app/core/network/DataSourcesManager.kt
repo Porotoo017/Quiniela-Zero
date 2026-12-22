@@ -58,8 +58,20 @@ object DataParsers {
         return null
     }
 
-    fun isValidExtracto(numeros: List<String>): Boolean =
-        numeros.size == 20 && numeros.all { FOUR_DIGITS.matches(it) }
+    fun parseFourDigitsOrNull(raw: String): String? {
+        val digits = raw.filter(Char::isDigit)
+        if (digits.isEmpty() || digits.length > 4) return null
+        return digits.padStart(4, '0')
+    }
+
+    fun isValidExtracto(numeros: List<String>): Boolean {
+        if (numeros.size != 20 || !numeros.all { FOUR_DIGITS.matches(it) }) return false
+        // Rechaza pizarras vacías/placeholder ("----" -> "0000" o valores repetidos)
+        val zeros = numeros.count { it == "0000" }
+        if (zeros >= 10) return false
+        if (numeros.toSet().size < 6) return false
+        return true
+    }
 
     fun parseGbaHtml(html: String): List<ParsedDrawCandidate> {
         val doc = Jsoup.parse(html)
@@ -106,11 +118,18 @@ object DataParsers {
     }
 
     fun parseCiudadIndexIds(html: String, maxCount: Int = 10): List<String> {
+        val scriptMatches = Regex("""resultados-data\.php\?sorteo=(\d+)""")
+            .findAll(html)
+            .map { it.groupValues[1] }
+            .toList()
         val doc = Jsoup.parse(html)
-        return doc.select("li.custom-option")
-            .mapNotNull { it.attr("data-value").trim().takeIf { v -> v.isNotEmpty() && v.all(Char::isDigit) } }
-            .distinct()
-            .take(maxCount)
+        val optionMatches = doc.select("li.custom-option")
+            .mapNotNull {
+                it.attr("data-value").trim().takeIf { v ->
+                    v.length >= 5 && v.all(Char::isDigit)
+                }
+            }
+        return (scriptMatches + optionMatches).distinct().take(maxCount)
     }
 
     fun parseCiudadResultadosJs(raw: String): List<ParsedDrawCandidate> {
@@ -155,8 +174,8 @@ object DataParsers {
                     for (k in 0 until numsArr.length()) {
                         val nObj = numsArr.getJSONObject(k)
                         val pos = nObj.optString("pos").toIntOrNull()
-                        val dig = nObj.optString("val").filter(Char::isDigit).padStart(4, '0')
-                        if (pos != null && pos in 1..20 && FOUR_DIGITS.matches(dig)) {
+                        val dig = parseFourDigitsOrNull(nObj.optString("val")) ?: continue
+                        if (pos != null && pos in 1..20) {
                             pares[pos] = dig
                         }
                     }
@@ -186,8 +205,8 @@ object DataParsers {
             val pares = mutableMapOf<Int, String>()
             slots.zip(vals).forEach { (s, v) ->
                 val pos = s.toIntOrNull()
-                val dig = v.filter(Char::isDigit).padStart(4, '0')
-                if (pos != null && pos in 1..20 && FOUR_DIGITS.matches(dig)) {
+                val dig = parseFourDigitsOrNull(v)
+                if (pos != null && pos in 1..20 && dig != null) {
                     pares[pos] = dig
                 }
             }
@@ -213,8 +232,8 @@ object DataParsers {
                 var i = 0
                 while (i + 1 < tds.size) {
                     val pos = tds[i].text().trim().toIntOrNull()
-                    val dig = tds[i + 1].text().filter(Char::isDigit).padStart(4, '0')
-                    if (pos != null && pos in 1..20 && FOUR_DIGITS.matches(dig)) {
+                    val dig = parseFourDigitsOrNull(tds[i + 1].text())
+                    if (pos != null && pos in 1..20 && dig != null) {
                         pares[pos] = dig
                     }
                     i += 2
@@ -243,8 +262,8 @@ object DataParsers {
                 val tds = tr.select("td.result-number")
                 for (i in 0 until minOf(ths.size, tds.size)) {
                     val pos = ths[i].text().trim().toIntOrNull()
-                    val dig = tds[i].text().filter(Char::isDigit).padStart(4, '0')
-                    if (pos != null && pos in 1..20 && FOUR_DIGITS.matches(dig)) {
+                    val dig = parseFourDigitsOrNull(tds[i].text())
+                    if (pos != null && pos in 1..20 && dig != null) {
                         pares[pos] = dig
                     }
                 }
@@ -293,7 +312,7 @@ object DataParsers {
                                 loteria = jur,
                                 fechaIso = fechaIso,
                                 turno = turno,
-                                numeros = nums,
+                                numeros = cleanNums,
                                 fuente = f2,
                                 nroSorteo = nro
                             )
@@ -479,6 +498,7 @@ class DataSourcesManager(
             )
         }
 
+        purgeInvalidStoredDraws()
         val consolidated = crossValidate(candidates)
         var saved = 0
         var pending = 0
@@ -516,11 +536,33 @@ class DataSourcesManager(
         )
     }
 
+    /**
+     * Limpia del almacenamiento local cualquier sorteo corrupto, pizarra vacía ("0000"),
+     * domingo, fecha futura o turno del día que todavía no jugó.
+     */
+    suspend fun purgeInvalidStoredDraws(): Int = withContext(Dispatchers.IO) {
+        val now = calendarProvider.nowArgentina()
+        val all = sorteoDao.getAllOnce()
+        val badIds = all.filter { entity ->
+            val dom = entity.toDomain() ?: return@filter true
+            val date = runCatching { LocalDate.parse(entity.fechaIso) }.getOrNull() ?: return@filter true
+            !DataParsers.isValidExtracto(dom.numeros) ||
+                !calendarProvider.isTurnAllowed(dom.loteria, date, dom.turno) ||
+                !calendarProvider.isTurnPublishedWindow(dom.loteria, date, dom.turno, now)
+        }.map { it.id }
+        if (badIds.isNotEmpty()) {
+            badIds.chunked(200).forEach { chunk -> sorteoDao.deleteByIds(chunk) }
+        }
+        badIds.size
+    }
+
     fun crossValidate(candidates: List<ParsedDrawCandidate>): List<SorteoDomain> {
         val grouped = candidates
             .filter { c ->
                 val d = runCatching { LocalDate.parse(c.fechaIso) }.getOrNull() ?: return@filter false
-                DataParsers.isValidExtracto(c.numeros) && calendarProvider.isTurnAllowed(c.loteria, d, c.turno)
+                DataParsers.isValidExtracto(c.numeros) &&
+                    calendarProvider.isTurnAllowed(c.loteria, d, c.turno) &&
+                    calendarProvider.isTurnPublishedWindow(c.loteria, d, c.turno)
             }
             .groupBy { Triple(it.loteria, it.fechaIso, it.turno) }
 

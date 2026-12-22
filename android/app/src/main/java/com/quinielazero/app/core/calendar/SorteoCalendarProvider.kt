@@ -6,6 +6,7 @@ import com.quinielazero.app.core.model.TurnoSorteo
 import com.quinielazero.app.core.model.horaOficial
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -95,6 +96,24 @@ class SorteoCalendarProvider(
             DayOfWeek.SATURDAY -> saturdayTurns[jurisdiccion].orEmpty()
             else -> weekdayTurns[jurisdiccion].orEmpty()
         }
+    }
+
+    /**
+     * Evita aceptar sorteos futuros o turnos del día que todavía no se jugaron
+     * según el horario oficial de Argentina (margen de 5 minutos para publicación en vivo).
+     */
+    fun isTurnPublishedWindow(
+        jurisdiccion: Jurisdiccion,
+        date: LocalDate,
+        turno: TurnoSorteo,
+        now: ZonedDateTime = nowArgentina()
+    ): Boolean {
+        val today = now.toLocalDate()
+        if (date.isAfter(today)) return false
+        if (date.isBefore(today)) return true
+        val horaTxt = jurisdiccion.horaOficial(turno)
+        val horaOficial = runCatching { LocalTime.parse(horaTxt) }.getOrNull() ?: return true
+        return !now.toLocalTime().isBefore(horaOficial.minusMinutes(5))
     }
 
     fun isTurnAllowed(jurisdiccion: Jurisdiccion, date: LocalDate, turno: TurnoSorteo): Boolean {

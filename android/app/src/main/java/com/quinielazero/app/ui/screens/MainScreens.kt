@@ -1019,7 +1019,7 @@ fun EstimacionesScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    "Solo 1° premio · pronóstico hecho antes de cada sorteo",
+                                    "Solo 1° premio · sugerencia previa a cada sorteo",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

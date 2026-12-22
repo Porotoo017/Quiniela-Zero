@@ -72,10 +72,11 @@ jobs:
       - name: Publicar APK en GitHub Release (descarga directa 1 clic)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v13.0.0
-          name: Quiniela-Zero v13.0 (APK Android)
+          tag_name: v13.1.0
+          name: Quiniela-Zero v13.1 (APK Android)
           body: |
             Compilación automática verificada de **Quiniela-Zero**.
+            - Corrección crítica: bloquea pizarras no jugadas (---- / 0000) y horarios futuros, corrige IDs de LOTBA y limpia automáticamente sorteos inválidos guardados en el teléfono.
             - Oráculo Estadístico unificado (8 métodos + Cruces 5Q + Ensemble + Estadísticas) con actualización en línea automática y backtest causal de 500 sorteos por lotería: 8 métodos de scoring, ensemble configurable, historial causal walk-forward real, pruebas estadísticas (χ², Wilson, Monte Carlo 100k, homogeneidad), seguimiento, notas y metodología.
             - 39,449 sorteos reales actualizados al 21/12/2026 (respetando cifras reales: 4 AR, 3 Montevideo, 2 Quiniela Plus) + sincronización automática diaria.
             - Descargá `Quiniela-Zero.apk`, habilitá "Instalar apps desconocidas" en Android y tocá el archivo para instalar.

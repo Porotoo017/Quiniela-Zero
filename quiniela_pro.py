@@ -137,13 +137,18 @@ def normalizar_numero_4(valor: str) -> str | None:
 
 
 def validar_esquema(datos_str: str) -> bool:
-    """Validación estricta: exactamente 20 números de 4 dígitos entre 0000 y 9999."""
+    """Validación estricta: 20 números de 4 dígitos y rechazo de pizarras vacías (0000 repetido)."""
     if not datos_str:
         return False
     numeros = [n.strip() for n in datos_str.split(",")]
     if len(numeros) != 20:
         return False
-    return all(re.fullmatch(r"\d{4}", n) is not None for n in numeros)
+    if not all(re.fullmatch(r"\d{4}", n) is not None for n in numeros):
+        return False
+    zeros = sum(1 for n in numeros if n == "0000")
+    if zeros >= 10 or len(set(numeros)) < 6:
+        return False
+    return True
 
 
 def normalizar_turno(titulo: str) -> str | None:

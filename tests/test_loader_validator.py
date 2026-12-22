@@ -117,3 +117,19 @@ def test_errores_y_casos_borde(tmp_path: Path):
     })
     rep_sab = validar_dataframe(sab_mv, "MONTEVIDEO")
     assert rep_sab.turnos_invalidos == 2
+
+
+def test_validator_rechaza_pizarra_vacia_ceros():
+    import pandas as pd
+    from quiniela_engine.data.loader import COLUMNAS_PREMIOS
+    from quiniela_engine.data.validator import validar_dataframe
+
+    fila = {"loteria": "PROVINCIA", "fecha": "2026-12-22", "turno": "MATUTINA"}
+    for c in COLUMNAS_PREMIOS:
+        fila[c] = "0000"
+    df = pd.DataFrame([fila])
+    df.attrs["loteria"] = "PROVINCIA"
+    df.attrs["cifras_reales"] = 4
+    res = validar_dataframe(df)
+    assert not res.es_valido
+    assert res.numeros_invalidos >= 1

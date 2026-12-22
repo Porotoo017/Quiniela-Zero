@@ -14,6 +14,7 @@ import androidx.security.crypto.MasterKey
 import com.quinielazero.app.core.model.Jurisdiccion
 import com.quinielazero.app.core.model.SorteoDomain
 import com.quinielazero.app.core.model.TurnoSorteo
+import com.quinielazero.app.core.network.DataParsers
 import com.quinielazero.app.core.plus.EstadoJugada
 import com.quinielazero.app.core.plus.ModalidadPlus
 import com.quinielazero.app.core.plus.PlusJugada
@@ -294,7 +295,7 @@ class QuinielaPlusBootstrap(
         val deleted = prefsStore.getManuallyDeletedDates()
         val existingByDate = dao.getAllOnce().associateBy { it.fechaIso }
         val nuevas = draws
-            .filter { it.loteria == Jurisdiccion.PROVINCIA && it.turno == TurnoSorteo.NOCTURNA && it.numeros.size == 20 }
+            .filter { it.loteria == Jurisdiccion.PROVINCIA && it.turno == TurnoSorteo.NOCTURNA && DataParsers.isValidExtracto(it.numeros) }
             .filter { it.fechaIso !in deleted }
             .distinctBy { it.fechaIso }
             .mapNotNull { d ->
@@ -320,5 +321,14 @@ class QuinielaPlusBootstrap(
                 dao.upsertAll(nuevas)
             }
         }
+        purgeInvalidAutoRows()
+    }
+
+    /** Elimina filas auto-sincronizadas de Plus que hayan entrado desde pizarras vacías (0000). */
+    suspend fun purgeInvalidAutoRows() = withContext(Dispatchers.IO) {
+        val bad = dao.getAllOnce().filter { row ->
+            row.origen.startsWith("Auto ") && !DataParsers.isValidExtracto(row.numeros4Csv.split(",").map { it.trim() })
+        }
+        bad.forEach { dao.deleteByFecha(it.fechaIso) }
     }
 }

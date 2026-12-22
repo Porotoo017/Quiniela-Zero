@@ -910,6 +910,73 @@ class QuinielaZeroTests {
             assertEquals(base, OracleV12CacheLogic.elegirMasReciente(null, base))
         }
     }
+    @Test
+    fun v131RechazaPizarrasNoJugadasYHorariosFuturosYCorrigeIdsLotba() {
+        // 1. isValidExtracto rechaza pizarras vacías/repetidas y acepta un sorteo real aunque la cabeza sea 0000
+        assertFalse(DataParsers.isValidExtracto(List(20) { "0000" }))
+        assertFalse(DataParsers.isValidExtracto(List(12) { "0000" } + listOf("1234", "2345", "3456", "4567", "5678", "6789", "7890", "8901")))
+        assertFalse(DataParsers.isValidExtracto(List(20) { "1234" }))
+        val realConCabezaCero = listOf("0000") + (1..19).map { (1000 + it * 137).toString().padStart(4, '0') }
+        assertTrue(DataParsers.isValidExtracto(realConCabezaCero))
+        assertNull(DataParsers.parseFourDigitsOrNull("----"))
+        assertNull(DataParsers.parseFourDigitsOrNull(""))
+        assertEquals("0042", DataParsers.parseFourDigitsOrNull("42"))
+
+        // 2. ViviTuSuerte con "----" en turnos no jugados NO genera candidatos 0000
+        val viviNoJugada = buildString {
+            append("""<div id="seccionPizarra" data-fecha-default="2026-12-22"><div class="card"><div class="card-header">Matutina</div><table data-pizarra-momento="2">""")
+            (1..20).forEach { i ->
+                append("""<tr><td class="caja-slot">$i.</td><td class="caja-resultado">----</td></tr>""")
+            }
+            append("""</table></div></div>""")
+        }
+        assertTrue(DataParsers.parseVivitusuerteHtml(viviNoJugada, Jurisdiccion.PROVINCIA).isEmpty())
+
+        // 3. LOTBA JS con val vacío "" o "--" NO genera candidatos 0000
+        val ciudadVacio = """window.RESULTADOS_DATA = [{"sorteo":53399,"fecha":"22\/12\/2026","modalidad":"NOCT","jurisdicciones":{"51":{"numeros":[${
+            (1..20).joinToString(",") { """{"pos":"$it","val":"----"}""" }
+        }]},"53":{"numeros":[${
+            (1..20).joinToString(",") { """{"pos":"$it","val":""}""" }
+        }]}}}];"""
+        assertTrue(DataParsers.parseCiudadResultadosJs(ciudadVacio).isEmpty())
+
+        // 4. SoyTimbero y Montevideo con "----" / vacío NO generan candidatos 0000
+        val stVacio = buildString {
+            append("<table><thead><tr><th>NOCTURNA</th></tr></thead><tbody>")
+            (1..20).forEach { i -> append("<tr><td>$i</td><td>----</td></tr>") }
+            append("</tbody></table>")
+        }
+        assertTrue(DataParsers.parseSoTimberoHtml(stVacio, Jurisdiccion.CORDOBA, "2026-12-22").isEmpty())
+
+        val mvVacio = buildString {
+            append("""<article class="result-card"><h3>Vespertina</h3><table class="result-table"><tbody>""")
+            (1..20).forEach { i -> append("""<tr><th class="result-position">$i</th><td class="result-number"></td></tr>""") }
+            append("</tbody></table></article>")
+        }
+        assertTrue(DataParsers.parseMontevideoHtml(mvVacio, "2026-12-22").isEmpty())
+
+        // 5. parseCiudadIndexIds ignora años del desplegable (2025/2026/2027) y extrae sorteo real del script
+        val lotbaHome = """
+            <li class="custom-option" data-value="2025">2025</li>
+            <li class="custom-option" data-value="2026">2026</li>
+            <li class="custom-option" data-value="2027">2027</li>
+            <script src="includes/resultados-data.php?sorteo=53323"></script>
+        """.trimIndent()
+        assertEquals(listOf("53323"), DataParsers.parseCiudadIndexIds(lotbaHome))
+
+        // 6. Ventana horaria oficial en Argentina: a las 12:20 del 22/12 NO permite Matutina/Vespertina/Nocturna
+        val cal = SorteoCalendarProvider()
+        val zone = java.time.ZoneId.of("America/Argentina/Buenos_Aires")
+        val now1220 = java.time.ZonedDateTime.of(2026, 12, 22, 12, 20, 0, 0, zone)
+        val today = java.time.LocalDate.of(2026, 12, 22)
+        assertTrue(cal.isTurnPublishedWindow(Jurisdiccion.PROVINCIA, today, TurnoSorteo.LA_PREVIA, now1220))
+        assertTrue(cal.isTurnPublishedWindow(Jurisdiccion.PROVINCIA, today, TurnoSorteo.PRIMERA, now1220))
+        assertFalse(cal.isTurnPublishedWindow(Jurisdiccion.PROVINCIA, today, TurnoSorteo.MATUTINA, now1220))
+        assertFalse(cal.isTurnPublishedWindow(Jurisdiccion.PROVINCIA, today, TurnoSorteo.VESPERTINA, now1220))
+        assertFalse(cal.isTurnPublishedWindow(Jurisdiccion.PROVINCIA, today, TurnoSorteo.NOCTURNA, now1220))
+        assertFalse(cal.isTurnPublishedWindow(Jurisdiccion.PROVINCIA, today.plusDays(1), TurnoSorteo.LA_PREVIA, now1220))
+        assertTrue(cal.isTurnPublishedWindow(Jurisdiccion.PROVINCIA, today.minusDays(1), TurnoSorteo.NOCTURNA, now1220))
+    }
 }
 
 private class FakeSorteoDao : SorteoDao {
@@ -921,6 +988,7 @@ private class FakeSorteoDao : SorteoDao {
     override suspend fun insertIgnoreAll(items: List<SorteoEntity>) = Unit
     override suspend fun findOne(loteria: String, fecha: String, turno: String): SorteoEntity? = null
     override suspend fun upsertAll(items: List<SorteoEntity>) = Unit
+    override suspend fun deleteByIds(ids: List<Long>) = Unit
 }
 
 private class FakeHealthDao : FuenteSaludDao {

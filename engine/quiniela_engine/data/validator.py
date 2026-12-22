@@ -103,6 +103,11 @@ def validar_dataframe(df: pd.DataFrame, loteria: str | None = None) -> Resultado
     for c in cols_num:
         malos = ~df[c].astype(str).str.fullmatch(patron)
         numeros_invalidos += int(malos.sum())
+    if len(cols_num) >= 10:
+        cero_str = "0" * cifras
+        for vals in df[cols_num].astype(str).itertuples(index=False, name=None):
+            if sum(1 for x in vals if x == cero_str) >= 10 or len(set(vals)) < 6:
+                numeros_invalidos += 1
 
     fechas_ord = sorted(df["fecha"].astype(str).tolist())
     f_ini = fechas_ord[0]
