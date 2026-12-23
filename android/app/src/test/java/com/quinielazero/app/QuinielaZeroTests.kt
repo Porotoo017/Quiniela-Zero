@@ -1,5 +1,6 @@
 package com.quinielazero.app
 
+import com.quinielazero.app.core.analytics.CalendarPerformanceEngine
 import com.quinielazero.app.core.analytics.OracleCrossEngine
 import com.quinielazero.app.core.analytics.StatisticalEngine
 import com.quinielazero.app.core.calendar.SorteoCalendarProvider
@@ -1055,6 +1056,119 @@ class QuinielaZeroTests {
         assertTrue(foundPlus)
         assertEquals(listOf("05", "14", "21", "33"), hitsPlus)
     }
+
+    @Test
+    fun calendarPerformance_bucketsWeekAndMonthSeparatelyPerLotteryAndZeroLeakage() {
+        val draws = mutableListOf<SorteoDomain>()
+        val startDate = java.time.LocalDate.of(2026, 11, 20)
+        // 35 días de sorteos reales válidos para las 5 loterías (Nocturna)
+        for (i in 0 until 34) {
+            val d = startDate.plusDays(i.toLong()).toString()
+            for ((jIdx, jur) in Jurisdiccion.entries.withIndex()) {
+                val base = (1000 + i * 37 + jIdx * 113) % 9000 + 1000
+                draws.add(
+                    SorteoDomain(
+                        id = (i * 10 + jIdx).toLong(),
+                        loteria = jur,
+                        fechaIso = d,
+                        turno = TurnoSorteo.NOCTURNA,
+                        numeros = sample20(base),
+                        estado = EstadoVerificacion.VERIFICADO
+                    )
+                )
+            }
+        }
+        val today = java.time.LocalDate.of(2026, 12, 23) // Miércoles (semana 21/12–27/12, mes Diciembre)
+        val summaryA = CalendarPerformanceEngine.evaluarQuinielasCalendario(
+            allDraws = draws,
+            today = today,
+            estrategia = EstrategiaSeleccion.SOLO_CABEZA,
+            topCount = 5
+        )
+        assertEquals(5, summaryA.porLoteria.size)
+        // Semana 21/12, 22/12, 23/12 = 3 sorteos por lotería
+        summaryA.porLoteria.forEach { st ->
+            assertEquals(3, st.semanaEvaluados)
+            // Diciembre 01/12 al 23/12 = 23 sorteos por lotería
+            assertEquals(23, st.mesEvaluados)
+        }
+        assertEquals(15, summaryA.totalSemanaEvaluados)
+        assertEquals(115, summaryA.totalMesEvaluados)
+
+        // Cero fuga de datos: alterar los números del sorteo del 23/12 NO debe cambiar los pronósticos hechos para ese día
+        val modifiedDraws = draws.map {
+            if (it.fechaIso == "2026-12-23" && it.loteria == Jurisdiccion.PROVINCIA) {
+                it.copy(numeros = sample20(5555))
+            } else it
+        }
+        val summaryB = CalendarPerformanceEngine.evaluarQuinielasCalendario(
+            allDraws = modifiedDraws,
+            today = today,
+            estrategia = EstrategiaSeleccion.SOLO_CABEZA,
+            topCount = 5
+        )
+        val provPicksA = summaryA.porLoteria.first { it.jurisdiccion == Jurisdiccion.PROVINCIA }.semanaUltimos.first { it.fechaIso == "2026-12-23" }.pronostico
+        val provPicksB = summaryB.porLoteria.first { it.jurisdiccion == Jurisdiccion.PROVINCIA }.semanaUltimos.first { it.fechaIso == "2026-12-23" }.pronostico
+        assertEquals(provPicksA, provPicksB)
+    }
+
+    @Test
+    fun calendarPerformance_plusEvaluates3DisjointTicketsAndCrownsWinner() {
+        val startDate = java.time.LocalDate.of(2026, 11, 20)
+        val plusHist = (0 until 34).map { i ->
+            val d = startDate.plusDays(i.toLong()).toString()
+            val nums4 = sample20((1200 + i * 71) % 8500 + 1000)
+            PlusSorteo(
+                fechaIso = d,
+                numerosPlus = nums4.map { it.takeLast(2) },
+                numerosCompletos4 = nums4
+            )
+        }
+        val today = java.time.LocalDate.of(2026, 12, 23)
+        val cal = CalendarPerformanceEngine.evaluarPlus3BoletasCalendario(
+            historial = plusHist,
+            today = today,
+            estrategia = PlusEstrategia.EQUILIBRADA
+        )
+        assertEquals(3, cal.boletas.size)
+        assertEquals(3, cal.semanaSorteos)
+        assertEquals(23, cal.mesSorteos)
+        assertTrue(cal.boletas.any { it.esMejorSemana })
+        assertTrue(cal.boletas.any { it.esMejorMes })
+        // Verificar que las 3 boletas de cada sorteo son disjuntas (24 números únicos)
+        cal.ultimosSorteos.forEach { row ->
+            assertEquals(3, row.numerosPorBoleta.size)
+            val all24 = row.numerosPorBoleta.flatten()
+            assertEquals(24, all24.size)
+            assertEquals(24, all24.toSet().size)
+        }
+    }
+
+    @Test
+    fun ticketScanner_evaluarPlusCompleto_detects3ModalidadesAndPrize() {
+        val nums4 = listOf(
+            "1205", "3414", "5621", "7833", "9048",
+            "1101", "2202", "3303", "4404", "5506",
+            "6607", "7708", "8809", "9910", "1011",
+            "2012", "3013", "4015", "5016", "6017"
+        )
+        val sorteo = PlusSorteo(
+            fechaIso = "2026-12-22",
+            numerosPlus = nums4.map { it.takeLast(2) },
+            numerosCompletos4 = nums4
+        )
+        val res = TicketScanParser.evaluarPlusCompleto(
+            listOf("05", "14", "21", "33", "48", "99", "88", "77"),
+            sorteo
+        )
+        assertTrue(res.sorteoEncontrado)
+        assertTrue(res.tiene4Cifras)
+        assertEquals("05", res.cabezaReal)
+        assertEquals(5, res.aciertosPlus.size)
+        assertEquals(5, res.mejorCantidad)
+        assertTrue(res.premioTexto.contains("5 aciertos"))
+    }
+
 }
 
 private class FakeSorteoDao : SorteoDao {

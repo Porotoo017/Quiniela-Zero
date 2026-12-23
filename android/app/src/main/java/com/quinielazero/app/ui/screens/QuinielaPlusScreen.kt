@@ -71,6 +71,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,6 +103,7 @@ import com.quinielazero.app.core.plus.PlusSubTab
 import com.quinielazero.app.core.plus.VentanaPlus
 import com.quinielazero.app.ui.MainUiState
 import com.quinielazero.app.ui.QuinielaViewModel
+import com.quinielazero.app.ui.components.Plus3BoletasCalendarCard
 import com.quinielazero.app.ui.components.TicketScannerDialog
 import com.quinielazero.app.ui.components.GlassCard
 import com.quinielazero.app.ui.components.GoldNumberPill
@@ -480,7 +483,7 @@ private fun ControlDeJugadasSection(
     var filtroFechaTxt by remember { mutableStateOf("") }
 
     var showRulesDialog by remember { mutableStateOf(false) }
-    var showPlusScanner by remember { mutableStateOf(false) }
+    var showPlusScanner by rememberSaveable { mutableStateOf(false) }
 
     if (showPlusScanner) {
         TicketScannerDialog(
@@ -525,6 +528,7 @@ private fun ControlDeJugadasSection(
         }
     }
 
+    val plusCalendar by viewModel.plusCalendarState.collectAsState()
     val suggestedSet = remember(plus.analisis) {
         plus.analisis?.rankingCandidatos?.take(12)?.map { it.numero }?.toSet().orEmpty()
     }
@@ -542,6 +546,38 @@ private fun ControlDeJugadasSection(
                 badgeText = "CONTROL",
                 height = 112.dp
             )
+        }
+
+        plusCalendar?.let { cal ->
+            item {
+                GlassCard(highlightBorder = true, modifier = Modifier.clickable { onOpenAnalisis() }) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                "3 Boletas Plus · Calendario",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = GoldBright
+                            )
+                            Text(
+                                cal.resumenGanadoraSemana,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            "Ver mes →",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = EmeraldNeon
+                        )
+                    }
+                }
+            }
         }
 
         // Resumen estadístico
@@ -1747,6 +1783,13 @@ private fun AnalisisPredictivoPlusSection(
                         Text("Copiar todas (${wheel.cantidadBoletas})", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
                     }
                 }
+            }
+        }
+
+        item {
+            val plusCalendar by viewModel.plusCalendarState.collectAsState()
+            plusCalendar?.let { cal ->
+                Plus3BoletasCalendarCard(summary = cal)
             }
         }
 

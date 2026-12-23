@@ -25,6 +25,18 @@ data class TicketHitDetail(
     val extractoMatch: String
 )
 
+data class PlusTicketCheckSummary(
+    val sorteoEncontrado: Boolean,
+    val tiene4Cifras: Boolean = false,
+    val cabezaReal: String = "--",
+    val aciertosPlus: List<String> = emptyList(),
+    val aciertosSuper: List<String> = emptyList(),
+    val aciertosChance: List<String> = emptyList(),
+    val mejorCantidad: Int = 0,
+    val mejorModalidad: String = "Quiniela Plus",
+    val premioTexto: String = "Sin extracto cargado"
+)
+
 data class TicketCheckSummary(
     val sorteoEncontrado: Boolean,
     val alcance: Int,
@@ -241,5 +253,62 @@ object TicketScanParser {
             .distinct()
             .filter { it in setSorteo }
         return true to aciertos
+    }
+
+    /** Verifica una boleta de Quiniela Plus en las 3 modalidades (Plus, Súper Plus y Chance Plus) + Cabeza. */
+    fun evaluarPlusCompleto(
+        numeros8: List<String>,
+        sorteo: PlusSorteo?
+    ): PlusTicketCheckSummary {
+        if (sorteo == null || sorteo.numerosPlus.isEmpty()) {
+            return PlusTicketCheckSummary(sorteoEncontrado = false)
+        }
+        val clean = numeros8
+            .map { it.trim().filter(Char::isDigit) }
+            .filter { it.isNotEmpty() }
+            .map { it.padStart(2, '0').takeLast(2) }
+            .distinct()
+        val plusSet = sorteo.numerosPlus.map { it.trim().filter(Char::isDigit).padStart(2, '0').takeLast(2) }.toSet()
+        val hitsPlus = clean.filter { it in plusSet }
+        val norm4 = sorteo.numerosCompletos4
+            .map { it.trim().filter(Char::isDigit) }
+            .filter { it.length >= 4 }
+            .map { it.takeLast(4) }
+        val has4 = norm4.size >= 8
+        val hitsSuper = if (has4) {
+            val sSet = norm4.map { it.take(2) }.toSet()
+            clean.filter { it in sSet }
+        } else emptyList()
+        val hitsChance = if (has4) {
+            val cSet = norm4.map { it.substring(1, 3) }.toSet()
+            clean.filter { it in cSet }
+        } else emptyList()
+
+        val ranked = listOf(
+            "Quiniela Plus" to hitsPlus.size,
+            "Súper Plus" to hitsSuper.size,
+            "Chance Plus" to hitsChance.size
+        ).maxBy { it.second }
+
+        val premioTxt = when (ranked.second) {
+            8 -> "Pozo Mayor (8 aciertos · ${ranked.first})"
+            7 -> "2° Premio (7 aciertos · ${ranked.first})"
+            6 -> "3° Premio (6 aciertos · ${ranked.first})"
+            5 -> "Premio / Recupero (5 aciertos · ${ranked.first})"
+            4 -> "Sin premio oficial · 4 aciertos en ${ranked.first}"
+            else -> "Sin premio oficial (${ranked.second}/8 en ${ranked.first})"
+        }
+        val cab = sorteo.numerosPlus.firstOrNull()?.padStart(2, '0')?.takeLast(2) ?: "--"
+        return PlusTicketCheckSummary(
+            sorteoEncontrado = true,
+            tiene4Cifras = has4,
+            cabezaReal = cab,
+            aciertosPlus = hitsPlus,
+            aciertosSuper = hitsSuper,
+            aciertosChance = hitsChance,
+            mejorCantidad = ranked.second,
+            mejorModalidad = ranked.first,
+            premioTexto = premioTxt
+        )
     }
 }

@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
+import com.quinielazero.app.core.analytics.CalendarPerformanceEngine
+import com.quinielazero.app.core.analytics.PlusCalendarSummary
+import com.quinielazero.app.core.analytics.QuinielaCalendarSummary
 import com.quinielazero.app.core.analytics.OracleCrossEngine
 import com.quinielazero.app.core.analytics.OracleReport
 import com.quinielazero.app.core.analytics.StatisticalEngine
@@ -131,6 +134,10 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     private val statResult = MutableStateFlow<ResultadoEstadistico?>(null)
     private val oppositeResult = MutableStateFlow<ResultadoEstadistico?>(null)
     private val oracleResult = MutableStateFlow<OracleReport?>(null)
+    private val _quinielaCalendarState = MutableStateFlow<QuinielaCalendarSummary?>(null)
+    val quinielaCalendarState: StateFlow<QuinielaCalendarSummary?> = _quinielaCalendarState
+    private val _plusCalendarState = MutableStateFlow<PlusCalendarSummary?>(null)
+    val plusCalendarState: StateFlow<PlusCalendarSummary?> = _plusCalendarState
     private val oraclePoolSize = MutableStateFlow(5)
     private var lastAutoSyncMillis: Long = 0L
 
@@ -416,6 +423,16 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
                                 estrategia = cfg.estrategia
                             )
                         }
+                        val calendarJob = async {
+                            CalendarPerformanceEngine.evaluarQuinielasCalendario(
+                                allDraws = draws,
+                                today = calendarProvider.todayArgentina(),
+                                estrategia = cfg.estrategia,
+                                topCount = cfg.topCount,
+                                avoidImmediateRepeat = cfg.avoidImmediateRepeat,
+                                turnoFiltro = cfg.turnoFiltro
+                            )
+                        }
                         val oracleJob = async {
                             OracleCrossEngine.analyze(
                                 allDraws = draws,
@@ -424,6 +441,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
                                 poolSize = pSize
                             )
                         }
+                        _quinielaCalendarState.value = calendarJob.await()
                         statResult.value = mainJob.await()
                         oppositeResult.value = oppJob.await()
                         val rawOracle = oracleJob.await()
@@ -484,6 +502,14 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
                 plusAnalisisState.value = computed
+                val computedCal = withContext(Dispatchers.Default) {
+                    CalendarPerformanceEngine.evaluarPlus3BoletasCalendario(
+                        historial = hist,
+                        today = calendarProvider.todayArgentina(),
+                        estrategia = est
+                    )
+                }
+                _plusCalendarState.value = computedCal
             }
         }
     }

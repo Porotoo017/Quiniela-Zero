@@ -102,6 +102,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -154,6 +156,7 @@ import com.quinielazero.app.ui.theme.NumericDisplayStyle
 import com.quinielazero.app.ui.theme.ObsidianBg
 import com.quinielazero.app.ui.theme.PendingAmber
 import com.quinielazero.app.ui.theme.VerifiedGreen
+import com.quinielazero.app.ui.components.QuinielaCalendarCard
 import com.quinielazero.app.ui.components.TicketScannerDialog
 import com.quinielazero.app.v12.ui.screens.OracleV12SuiteScreen
 import kotlinx.coroutines.delay
@@ -569,6 +572,7 @@ fun EstimacionesScreen(
     val oppJur = if (state.selectedJurisdiccion == Jurisdiccion.PROVINCIA) Jurisdiccion.CIUDAD else Jurisdiccion.PROVINCIA
     val lastPlus = state.plusModule.historial.firstOrNull()
     val plusSugeridos = state.plusModule.analisis?.combinacionesSugeridas?.firstOrNull()?.numeros.orEmpty()
+    val quinielaCalendar by viewModel.quinielaCalendarState.collectAsState()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1002,6 +1006,17 @@ fun EstimacionesScreen(
                             }
                         }
                     }
+                }
+            }
+
+            // Calendario Semana / Mes: SOLO cabezas acertadas separado por las 5 loterías
+            quinielaCalendar?.let { calSummary ->
+                item {
+                    QuinielaCalendarCard(
+                        summary = calSummary,
+                        selectedJurisdiccion = state.selectedJurisdiccion,
+                        onSelectLottery = { jur -> viewModel.selectJurisdiccion(jur) }
+                    )
                 }
             }
 
@@ -1630,7 +1645,7 @@ fun MisJugadasScreen(
     var turno by remember { mutableStateOf(TurnoSorteo.NOCTURNA) }
     var numsInput by remember { mutableStateOf("") }
     var montoInput by remember { mutableStateOf("500") }
-    var showScanner by remember { mutableStateOf(false) }
+    var showScanner by rememberSaveable { mutableStateOf(false) }
 
     if (showScanner) {
         TicketScannerDialog(

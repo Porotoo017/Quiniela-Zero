@@ -68,9 +68,10 @@ object QuinielaPlusEngine {
         }
 
         val elegidos = base.numeros8.toSet()
-        val ultimos2 = nocturnaProvincia.numeros.map { it.takeLast(2) }.toSet()
-        val primeros2 = nocturnaProvincia.numeros.map { it.take(2) }.toSet()
-        val medios2 = nocturnaProvincia.numeros.map { it.substring(1, 3) }.toSet()
+        val norm4 = nocturnaProvincia.numeros.map { it.trim().filter(Char::isDigit).padStart(4, '0').takeLast(4) }
+        val ultimos2 = norm4.map { it.takeLast(2) }.toSet()
+        val primeros2 = norm4.map { it.take(2) }.toSet()
+        val medios2 = norm4.map { it.substring(1, 3) }.toSet()
 
         val hitsPlus = elegidos.count { it in ultimos2 }
         val hitsSuper = elegidos.count { it in primeros2 }
@@ -130,7 +131,7 @@ object QuinielaPlusEngine {
                         detalleComparacion = "Pendiente · El sorteo de ${jugada.fechaIso} no posee 4 cifras para Súper Plus"
                     )
                 }
-                sorteo.numerosCompletos4.map { it.take(2) }
+                sorteo.numerosCompletos4.map { it.trim().filter(Char::isDigit).padStart(4, '0').takeLast(4).take(2) }
             }
             ModalidadPlus.CHANCE_PLUS -> {
                 if (sorteo.numerosCompletos4.size < 8) {
@@ -143,7 +144,7 @@ object QuinielaPlusEngine {
                         detalleComparacion = "Pendiente · El sorteo de ${jugada.fechaIso} no posee 4 cifras para Chance Plus"
                     )
                 }
-                sorteo.numerosCompletos4.map { it.substring(1, 3) }
+                sorteo.numerosCompletos4.map { it.trim().filter(Char::isDigit).padStart(4, '0').takeLast(4).substring(1, 3) }
             }
             ModalidadPlus.CABEZA_EXACTA -> listOf(sorteo.numerosPlus.first())
         }
