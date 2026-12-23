@@ -119,21 +119,52 @@ class StatisticalEngine(
     ): ResultadoEstadistico = withContext(Dispatchers.Default) {
         val dayStatus = calendarProvider.getDayStatus(referenceDate)
 
-        val jurDrawsAsc = allDraws
-            .asSequence()
-            .filter { it.loteria == jurisdiccion && (turnoFiltro == null || it.turno == turnoFiltro) }
-            .sortedWith(ORDER_BY_DATE)
-            .toList()
+        val cutoffIso = ventana.dias?.let { referenceDate.minusDays(it.toLong()).toString() }
 
-        val targetDraws = filterDrawsForWindow(jurDrawsAsc, ventana, referenceDate)
+        val targetDraws = if (cutoffIso != null) {
+            val recent = ArrayList<SorteoDomain>()
+            for (d in allDraws) {
+                if (d.loteria == jurisdiccion && (turnoFiltro == null || d.turno == turnoFiltro) && d.fechaIso >= cutoffIso) {
+                    recent.add(d)
+                }
+            }
+            if (recent.size >= 10) {
+                recent.sortWith(ORDER_BY_DATE)
+                recent
+            } else {
+                val allJur = allDraws
+                    .filter { it.loteria == jurisdiccion && (turnoFiltro == null || it.turno == turnoFiltro) }
+                    .sortedWith(ORDER_BY_DATE)
+                filterDrawsForWindow(allJur, ventana, referenceDate)
+            }
+        } else {
+            allDraws
+                .filter { it.loteria == jurisdiccion && (turnoFiltro == null || it.turno == turnoFiltro) }
+                .sortedWith(ORDER_BY_DATE)
+        }
 
         val oppositeDraws = if (includeCrossJurisdiction) {
-            val oppAsc = allDraws
-                .asSequence()
-                .filter { it.loteria != jurisdiccion && (turnoFiltro == null || it.turno == turnoFiltro) }
-                .sortedWith(ORDER_BY_DATE)
-                .toList()
-            filterDrawsForWindow(oppAsc, ventana, referenceDate)
+            if (cutoffIso != null) {
+                val recentOpp = ArrayList<SorteoDomain>()
+                for (d in allDraws) {
+                    if (d.loteria != jurisdiccion && (turnoFiltro == null || d.turno == turnoFiltro) && d.fechaIso >= cutoffIso) {
+                        recentOpp.add(d)
+                    }
+                }
+                if (recentOpp.size >= 10) {
+                    recentOpp.sortWith(ORDER_BY_DATE)
+                    recentOpp
+                } else {
+                    val allOpp = allDraws
+                        .filter { it.loteria != jurisdiccion && (turnoFiltro == null || it.turno == turnoFiltro) }
+                        .sortedWith(ORDER_BY_DATE)
+                    filterDrawsForWindow(allOpp, ventana, referenceDate)
+                }
+            } else {
+                allDraws
+                    .filter { it.loteria != jurisdiccion && (turnoFiltro == null || it.turno == turnoFiltro) }
+                    .sortedWith(ORDER_BY_DATE)
+            }
         } else {
             emptyList()
         }

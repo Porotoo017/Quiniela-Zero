@@ -62,28 +62,33 @@ class SorteoCalendarProvider(
      */
     fun calibrateFromHistory(history: List<SorteoDomain>) {
         if (history.isEmpty()) return
+        val jurCount = Jurisdiccion.entries.size
+        val weekdayMask = IntArray(jurCount)
+        val saturdayMask = IntArray(jurCount)
+        val dayCache = HashMap<String, DayOfWeek>(4096)
+
+        for (draw in history) {
+            val iso = draw.fechaIso
+            val dow = dayCache[iso] ?: runCatching { LocalDate.parse(iso).dayOfWeek }.getOrNull()?.also { dayCache[iso] = it } ?: continue
+            val jIdx = draw.loteria.ordinal
+            val bit = 1 shl draw.turno.ordinal
+            when (dow) {
+                DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY,
+                DayOfWeek.THURSDAY, DayOfWeek.FRIDAY -> weekdayMask[jIdx] = weekdayMask[jIdx] or bit
+                DayOfWeek.SATURDAY -> saturdayMask[jIdx] = saturdayMask[jIdx] or bit
+                DayOfWeek.SUNDAY -> Unit // Nunca hay sorteos los domingos
+            }
+        }
+
         for (jur in Jurisdiccion.entries) {
-            val subset = history.filter { it.loteria == jur }
-            if (subset.isEmpty()) continue
-
-            val weekdayFound = mutableSetOf<TurnoSorteo>()
-            val saturdayFound = mutableSetOf<TurnoSorteo>()
-
-            for (draw in subset) {
-                val date = runCatching { LocalDate.parse(draw.fechaIso) }.getOrNull() ?: continue
-                when (date.dayOfWeek) {
-                    DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY,
-                    DayOfWeek.THURSDAY, DayOfWeek.FRIDAY -> weekdayFound.add(draw.turno)
-                    DayOfWeek.SATURDAY -> saturdayFound.add(draw.turno)
-                    DayOfWeek.SUNDAY -> Unit // Nunca hay sorteos los domingos
-                }
+            val jIdx = jur.ordinal
+            val wm = weekdayMask[jIdx]
+            val sm = saturdayMask[jIdx]
+            if (wm != 0) {
+                weekdayTurns[jur] = TurnoSorteo.entries.filter { (wm and (1 shl it.ordinal)) != 0 }
             }
-
-            if (weekdayFound.isNotEmpty()) {
-                weekdayTurns[jur] = TurnoSorteo.entries.filter { it in weekdayFound }
-            }
-            if (saturdayFound.isNotEmpty()) {
-                saturdayTurns[jur] = TurnoSorteo.entries.filter { it in saturdayFound }
+            if (sm != 0) {
+                saturdayTurns[jur] = TurnoSorteo.entries.filter { (sm and (1 shl it.ordinal)) != 0 }
             }
         }
     }

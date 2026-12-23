@@ -5,7 +5,6 @@ import com.quinielazero.app.core.model.EstrategiaSeleccion
 import com.quinielazero.app.core.model.Jurisdiccion
 import com.quinielazero.app.core.model.SorteoDomain
 import com.quinielazero.app.core.model.TurnoSorteo
-import com.quinielazero.app.core.network.DataParsers
 import com.quinielazero.app.core.plus.PlusEstrategia
 import com.quinielazero.app.core.plus.PlusSorteo
 import java.time.DayOfWeek
@@ -124,8 +123,44 @@ object CalendarPerformanceEngine {
     private fun formatMonthLabel(today: LocalDate): String =
         "${MONTH_NAMES_ES[(today.monthValue - 1).coerceIn(0, 11)]} ${today.year}"
 
-    private fun isValidDraw(draw: SorteoDomain): Boolean =
-        DataParsers.isValidExtracto(draw.numeros)
+    private fun isValidDraw(draw: SorteoDomain): Boolean {
+        val nums = draw.numeros
+        if (nums.size != 20) return false
+        var zeros = 0
+        var distinct = 0
+        val seen = IntArray(6)
+        for (i in 0 until 20) {
+            val s = nums[i]
+            if (s.length != 4) return false
+            val c0 = s[0]; val c1 = s[1]; val c2 = s[2]; val c3 = s[3]
+            if (c0 < '0' || c0 > '9' || c1 < '0' || c1 > '9' || c2 < '0' || c2 > '9' || c3 < '0' || c3 > '9') return false
+            val v = (c0 - '0') * 1000 + (c1 - '0') * 100 + (c2 - '0') * 10 + (c3 - '0')
+            if (v == 0) {
+                zeros++
+                if (zeros >= 10) return false
+            }
+            if (distinct < 6) {
+                var found = false
+                for (j in 0 until distinct) {
+                    if (seen[j] == v) { found = true; break }
+                }
+                if (!found) seen[distinct++] = v
+            }
+        }
+        return distinct >= 6
+    }
+
+    private fun parseLastTwoDigitsFast(raw: String): Int {
+        val len = raw.length
+        if (len >= 2) {
+            val c1 = raw[len - 2]
+            val c2 = raw[len - 1]
+            if (c1 in '0'..'9' && c2 in '0'..'9') {
+                return (c1 - '0') * 10 + (c2 - '0')
+            }
+        }
+        return parseLastTwoDigits(raw)
+    }
 
     private fun selectDisjointWheel3(rankedInts: List<Int>): List<List<Int>> {
         val usedGlobal = BooleanArray(100)
@@ -178,14 +213,35 @@ object CalendarPerformanceEngine {
         val (weekStart, weekEnd) = weekBounds(today)
         val (monthStart, monthEnd) = monthBounds(today)
         val earliestEvalDate = minOf(weekStart, monthStart)
+        val weekStartIso = weekStart.toString()
+        val weekEndIso = weekEnd.toString()
+        val monthStartIso = monthStart.toString()
+        val monthEndIso = monthEnd.toString()
+        val earliestIso = earliestEvalDate.toString()
+        // Margen de calentamiento amplio en ISO string para evitar parsear/ordenar los ~39.500 sorteos completos
+        val warmupCutoffIso = earliestEvalDate.minusDays(if (turnoFiltro == null) 140L else 420L).toString()
 
         val dS = exp(-0.04)
         val dL = exp(-0.008)
         val dcS = exp(-0.03)
         val dcL = exp(-0.005)
 
-        val byJur = allDraws.filter(::isValidDraw).groupBy { it.loteria }
-        val statsList = ArrayList<LotteryCalendarStats>(Jurisdiccion.entries.size)
+        val jurCount = Jurisdiccion.entries.size
+        val buckets = Array(jurCount) { ArrayList<SorteoDomain>() }
+        val priorBeforeCutoff = IntArray(jurCount)
+        for (d in allDraws) {
+            if (turnoFiltro != null && d.turno != turnoFiltro) continue
+            val jIdx = d.loteria.ordinal
+            if (d.fechaIso < warmupCutoffIso) {
+                priorBeforeCutoff[jIdx]++
+                continue
+            }
+            if (isValidDraw(d)) {
+                buckets[jIdx].add(d)
+            }
+        }
+
+        val statsList = ArrayList<LotteryCalendarStats>(jurCount)
 
         var totalWeekHits = 0
         var totalWeekEval = 0
@@ -193,20 +249,16 @@ object CalendarPerformanceEngine {
         var totalMonthEval = 0
 
         for (jur in Jurisdiccion.entries) {
-            val rawJur = byJur[jur].orEmpty()
-                .filter { turnoFiltro == null || it.turno == turnoFiltro }
-                .sortedWith(compareBy<SorteoDomain> { it.fechaIso }.thenBy { it.turno.orden })
-
+            val jIdx = jur.ordinal
+            val rawJur = buckets[jIdx]
             if (rawJur.isEmpty()) {
                 statsList.add(LotteryCalendarStats(jur, 0, 0, 0, 0, emptyList(), emptyList()))
                 continue
             }
+            rawJur.sortWith(compareBy<SorteoDomain> { it.fechaIso }.thenBy { it.turno.orden })
 
             // Tomar hasta 300 sorteos previos como calentamiento antes del período calendario
-            val firstInRange = rawJur.indexOfFirst { d ->
-                val ld = parseIsoDateSafe(d.fechaIso)
-                ld != null && !ld.isBefore(earliestEvalDate)
-            }
+            val firstInRange = rawJur.indexOfFirst { d -> d.fechaIso >= earliestIso }
             val startWarmup = if (firstInRange < 0) {
                 rawJur.size
             } else {
@@ -228,12 +280,12 @@ object CalendarPerformanceEngine {
 
             for (idx in slice.indices) {
                 val draw = slice[idx]
-                val drawDate = parseIsoDateSafe(draw.fechaIso)
-                val inWeek = drawDate != null && !drawDate.isBefore(weekStart) && !drawDate.isAfter(weekEnd)
-                val inMonth = drawDate != null && !drawDate.isBefore(monthStart) && !drawDate.isAfter(monthEnd)
+                val iso = draw.fechaIso
+                val inWeek = iso >= weekStartIso && iso <= weekEndIso
+                val inMonth = iso >= monthStartIso && iso <= monthEndIso
 
                 // Evaluar únicamente si hay historial previo suficiente (causal, cero fuga)
-                val globalPriorCount = startWarmup + idx
+                val globalPriorCount = priorBeforeCutoff[jIdx] + startWarmup + idx
                 if ((inWeek || inMonth) && globalPriorCount >= 5) {
                     val scores = DoubleArray(100) { v ->
                         val g = if (lastSeen[v] >= 0) (idx - 1) - lastSeen[v] else idx
@@ -269,10 +321,10 @@ object CalendarPerformanceEngine {
                         }
                     }
 
-                    val cabInt = parseLastTwoDigits(draw.cabeza)
+                    val cabInt = parseLastTwoDigitsFast(draw.cabeza)
                     val hitCab = cabInt in picked
                     val item = CabezaCheckItem(
-                        fechaIso = draw.fechaIso,
+                        fechaIso = iso,
                         turnoLabel = draw.turno.label,
                         cabezaReal = if (cabInt in 0..99) NUM_2D[cabInt] else "--",
                         pronostico = picked.map { NUM_2D[it] },
@@ -296,7 +348,7 @@ object CalendarPerformanceEngine {
                     cabS[v] *= dcS; cabL[v] *= dcL
                 }
                 for (pos in draw.numeros.indices) {
-                    val v = parseLastTwoDigits(draw.numeros[pos])
+                    val v = parseLastTwoDigitsFast(draw.numeros[pos])
                     if (v !in 0..99) continue
                     val pw = if (pos == 0) 1.60 else if (pos < 5) 1.20 else 1.0
                     ewmaS[v] += pw; ewmaL[v] += pw
@@ -353,17 +405,40 @@ object CalendarPerformanceEngine {
         val (monthStart, monthEnd) = monthBounds(today)
         val earliestEvalDate = minOf(weekStart, monthStart)
 
-        val validSorted = historial
-            .filter { s ->
-                s.numerosPlus.size >= 20 &&
-                    s.numerosPlus.map { it.trim().filter(Char::isDigit).padStart(2, '0').takeLast(2) }.toSet().size >= 6
-            }
-            .sortedBy { it.fechaIso }
+        val weekStartIso = weekStart.toString()
+        val weekEndIso = weekEnd.toString()
+        val monthStartIso = monthStart.toString()
+        val monthEndIso = monthEnd.toString()
+        val earliestIso = earliestEvalDate.toString()
+        val warmupIso = earliestEvalDate.minusDays(420L).toString()
 
-        val firstInRange = validSorted.indexOfFirst { s ->
-            val ld = parseIsoDateSafe(s.fechaIso)
-            ld != null && !ld.isBefore(earliestEvalDate)
+        var priorBeforeCutoff = 0
+        val validSorted = ArrayList<PlusSorteo>()
+        for (s in historial) {
+            if (s.fechaIso < warmupIso) {
+                priorBeforeCutoff++
+                continue
+            }
+            if (s.numerosPlus.size >= 20) {
+                var distinct = 0
+                val seen = IntArray(6)
+                for (i in 0 until 20) {
+                    val v = parseLastTwoDigitsFast(s.numerosPlus[i])
+                    if (v !in 0..99) continue
+                    if (distinct < 6) {
+                        var found = false
+                        for (j in 0 until distinct) {
+                            if (seen[j] == v) { found = true; break }
+                        }
+                        if (!found) seen[distinct++] = v
+                    }
+                }
+                if (distinct >= 6) validSorted.add(s)
+            }
         }
+        validSorted.sortBy { it.fechaIso }
+
+        val firstInRange = validSorted.indexOfFirst { s -> s.fechaIso >= earliestIso }
         val startWarmup = if (firstInRange < 0) validSorted.size else (firstInRange - 300).coerceAtLeast(0)
         val slice = if (startWarmup < validSorted.size) validSorted.subList(startWarmup, validSorted.size) else emptyList()
 
@@ -384,9 +459,9 @@ object CalendarPerformanceEngine {
 
         for (idx in slice.indices) {
             val draw = slice[idx]
-            val drawDate = parseIsoDateSafe(draw.fechaIso)
-            val inWeek = drawDate != null && !drawDate.isBefore(weekStart) && !drawDate.isAfter(weekEnd)
-            val inMonth = drawDate != null && !drawDate.isBefore(monthStart) && !drawDate.isAfter(monthEnd)
+            val iso = draw.fechaIso
+            val inWeek = iso >= weekStartIso && iso <= weekEndIso
+            val inMonth = iso >= monthStartIso && iso <= monthEndIso
 
             val plusInts = draw.numerosPlus.take(20).mapNotNull { it.trim().filter(Char::isDigit).takeLast(2).toIntOrNull()?.takeIf { v -> v in 0..99 } }
             val has4 = draw.numerosCompletos4.size >= 20 && draw.numerosCompletos4.all { it.filter(Char::isDigit).length >= 4 }
@@ -394,7 +469,7 @@ object CalendarPerformanceEngine {
             val chnInts = if (has4) draw.numerosCompletos4.take(20).map { it.filter(Char::isDigit).takeLast(4).substring(1, 3).toInt() } else emptyList()
             val cabInt = plusInts.firstOrNull() ?: -1
 
-            val globalPriorCount = startWarmup + idx
+            val globalPriorCount = priorBeforeCutoff + startWarmup + idx
             if ((inWeek || inMonth) && globalPriorCount >= 5) {
                 var maxS = 1e-6; var maxL = 1e-6
                 for (v in 0..99) {

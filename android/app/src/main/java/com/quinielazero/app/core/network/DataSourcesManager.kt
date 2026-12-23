@@ -65,12 +65,30 @@ object DataParsers {
     }
 
     fun isValidExtracto(numeros: List<String>): Boolean {
-        if (numeros.size != 20 || !numeros.all { FOUR_DIGITS.matches(it) }) return false
-        // Rechaza pizarras vacías/placeholder ("----" -> "0000" o valores repetidos)
-        val zeros = numeros.count { it == "0000" }
-        if (zeros >= 10) return false
-        if (numeros.toSet().size < 6) return false
-        return true
+        if (numeros.size != 20) return false
+        var zeros = 0
+        var distinct = 0
+        // Máximo 6 valores distintos necesarios; evita allocar HashSet y regex en 39k+ sorteos
+        val seen = IntArray(6)
+        for (i in 0 until 20) {
+            val s = numeros[i]
+            if (s.length != 4) return false
+            val c0 = s[0]; val c1 = s[1]; val c2 = s[2]; val c3 = s[3]
+            if (c0 < '0' || c0 > '9' || c1 < '0' || c1 > '9' || c2 < '0' || c2 > '9' || c3 < '0' || c3 > '9') return false
+            val v = (c0 - '0') * 1000 + (c1 - '0') * 100 + (c2 - '0') * 10 + (c3 - '0')
+            if (v == 0) {
+                zeros++
+                if (zeros >= 10) return false
+            }
+            if (distinct < 6) {
+                var found = false
+                for (j in 0 until distinct) {
+                    if (seen[j] == v) { found = true; break }
+                }
+                if (!found) seen[distinct++] = v
+            }
+        }
+        return distinct >= 6
     }
 
     fun parseGbaHtml(html: String): List<ParsedDrawCandidate> {
@@ -543,13 +561,25 @@ class DataSourcesManager(
     suspend fun purgeInvalidStoredDraws(): Int = withContext(Dispatchers.IO) {
         val now = calendarProvider.nowArgentina()
         val all = sorteoDao.getAllOnce()
-        val badIds = all.filter { entity ->
-            val dom = entity.toDomain() ?: return@filter true
-            val date = runCatching { LocalDate.parse(entity.fechaIso) }.getOrNull() ?: return@filter true
-            !DataParsers.isValidExtracto(dom.numeros) ||
+        val dateCache = HashMap<String, LocalDate>(4096)
+        val badIds = ArrayList<Long>()
+        val today = now.toLocalDate()
+        for (entity in all) {
+            val dom = entity.toDomain()
+            if (dom == null) {
+                badIds.add(entity.id)
+                continue
+            }
+            val iso = entity.fechaIso
+            val date = dateCache[iso] ?: runCatching { LocalDate.parse(iso) }.getOrNull()?.also { dateCache[iso] = it }
+            if (date == null ||
+                !DataParsers.isValidExtracto(dom.numeros) ||
                 !calendarProvider.isTurnAllowed(dom.loteria, date, dom.turno) ||
-                !calendarProvider.isTurnPublishedWindow(dom.loteria, date, dom.turno, now)
-        }.map { it.id }
+                (!date.isBefore(today) && !calendarProvider.isTurnPublishedWindow(dom.loteria, date, dom.turno, now))
+            ) {
+                badIds.add(entity.id)
+            }
+        }
         if (badIds.isNotEmpty()) {
             badIds.chunked(200).forEach { chunk -> sorteoDao.deleteByIds(chunk) }
         }

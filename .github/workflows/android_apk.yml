@@ -72,10 +72,11 @@ jobs:
       - name: Publicar APK en GitHub Release (descarga directa 1 clic)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v14.1.0
-          name: Quiniela-Zero v14.1 (APK Android)
+          tag_name: v14.1.1
+          name: Quiniela-Zero v14.1.1 (APK Android)
           body: |
             Compilación automática verificada de **Quiniela-Zero**.
+            - **v14.1.1**: Arranque instantáneo en Inicio — elimina el bloqueo en *Preparando tus números...* priorizando el cálculo principal, optimizando el análisis de calendario (sin regex ni parseo repetido sobre ~39.500 sorteos) y usando `collectLatest` para cancelar cálculos viejos al tocar filtros.
             - Calendario Semana/Mes separado por las 5 loterías (SOLO cabezas acertadas, causal sin fuga) + comparador Semana/Mes de las 3 boletas diarias disjuntas de Quiniela Plus indicando cuál tiene más premios (5+ oficiales, 3 modalidades, 4 aciertos y cabezas).
             - Corrección de cierre al sacar foto en el control de Quiniela Plus y 5 loterías: decodificación escalada en segundo plano (sin OOM), EXIF automático, lectura OCR + código de barras secuencial protegida, estado persistido con rememberSaveable y control completo de las 3 modalidades Plus.
             - Escáner offline de boletas (OCR de texto + código de barras como respaldo) integrado en Mis Boletas (5 loterías, 2D/3D/4D) y Quiniela Plus (8 números).
