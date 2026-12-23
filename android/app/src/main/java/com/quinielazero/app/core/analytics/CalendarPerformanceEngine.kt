@@ -195,7 +195,7 @@ object CalendarPerformanceEngine {
         for (jur in Jurisdiccion.entries) {
             val rawJur = byJur[jur].orEmpty()
                 .filter { turnoFiltro == null || it.turno == turnoFiltro }
-                .sortedWith(compareBy<SorteoDomain> { it.fechaIso }.thenBy { it.turno.orderIndex })
+                .sortedWith(compareBy<SorteoDomain> { it.fechaIso }.thenBy { it.turno.orden })
 
             if (rawJur.isEmpty()) {
                 statsList.add(LotteryCalendarStats(jur, 0, 0, 0, 0, emptyList(), emptyList()))
