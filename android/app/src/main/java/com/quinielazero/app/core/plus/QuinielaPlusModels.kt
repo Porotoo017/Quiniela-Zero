@@ -79,6 +79,16 @@ data class PlusSistemaRueda(
     val resumen: String
 )
 
+data class PlusMetodoComparativa(
+    val nombre: String,
+    val promedioAciertos: Double,
+    val diferenciaVsAzar: Double,
+    val pct4Plus: Double,
+    val pct5Plus: Double,
+    val brierScore: Double,
+    val zScore: Double
+)
+
 data class PlusBacktestResumen(
     val sorteosEvaluados: Int = 0,
     val promedioAciertos: Double = 0.0,
@@ -97,7 +107,20 @@ data class PlusBacktestResumen(
     val decenasUnicasPromedio: Double = 0.0,
     val tiene4Digitos: Boolean = false,
     val distribucionAciertos: List<Int> = emptyList(),
-    val ultimosVerificados: List<PlusHistorialVerificacion> = emptyList()
+    val ultimosVerificados: List<PlusHistorialVerificacion> = emptyList(),
+    val promedioTeoricoAzar: Double = 1.456744,
+    val zScore: Double = 0.0,
+    val pValor: Double = 1.0,
+    val ci95Low: Double = 0.0,
+    val ci95High: Double = 0.0,
+    val brierObservado: Double = 0.0,
+    val brierTeorico: Double = 0.148935,
+    val logLossObservado: Double = 0.0,
+    val logLossTeorico: Double = 0.474494,
+    val chi2Presencia: Double = 0.0,
+    val presenciaMediaUnica: Double = 18.21,
+    val comparativaMetodos: List<PlusMetodoComparativa> = emptyList(),
+    val veredictoHonesto: String = ""
 )
 
 /**
@@ -187,7 +210,14 @@ data class PlusNumeroStats(
     val scoreTemporal: Double,
     val scoreFinal: Double,
     val puntaje0a100: Int,
-    val explicacion: String
+    val explicacion: String,
+    val probCalibradaPct: Double = 18.21,
+    val consensoFamilias: Int = 0, // 0..4 familias independientes
+    val estabilidadPct: Double = 50.0,
+    val ewma15Score: Double = 0.5,
+    val entropiaIntervalo: Double = 0.5,
+    val frecuenciaPresencia: Int = 0,
+    val cabezaCount: Int = 0
 )
 
 data class PlusCoocurrencia(
@@ -252,7 +282,10 @@ data class PlusCombinacionSugerida(
     val terminacionesUnicas: Int = 0,
     val coberturaAprox: Int = 0,
     val aciertosUltimos30: Int = 0,
-    val baseUltimosN: Int = 0
+    val baseUltimosN: Int = 0,
+    val esperadoAciertos: Double = 1.4567,
+    val consensoMedioFamilias: Double = 0.0,
+    val estabilidadMediaPct: Double = 50.0
 )
 
 data class PlusResultadoAnalisis(

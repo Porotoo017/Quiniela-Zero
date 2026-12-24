@@ -1696,6 +1696,109 @@ private fun AnalisisPredictivoPlusSection(
             }
         }
 
+        // Rigor científico & calibración estadística (v14.2.0)
+        if (analisis.backtest.sorteosEvaluados > 0) {
+            item {
+                val bt = analisis.backtest
+                GlassCard(highlightBorder = true) {
+                    Text(
+                        "Rigor científico & calibración (v14.2)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = GoldBright
+                    )
+                    Text(
+                        "Target exacto: presencia única P(n ∈ 20) = 18,21% · E[8] = 1,457 aciertos",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PlusStatMiniBox(
+                            label = "E[8] obs.",
+                            value = String.format(Locale.US, "%.3f", bt.promedioAciertos),
+                            valueColor = EmeraldNeon,
+                            modifier = Modifier.weight(1f)
+                        )
+                        PlusStatMiniBox(
+                            label = "IC 95%",
+                            value = "${String.format(Locale.US, "%.2f", bt.ci95Low)}–${String.format(Locale.US, "%.2f", bt.ci95High)}",
+                            valueColor = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        PlusStatMiniBox(
+                            label = "z / p",
+                            value = "${String.format(Locale.US, "%+.2f", bt.zScore)} / ${String.format(Locale.US, "%.2f", bt.pValor)}",
+                            valueColor = GoldBright,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PlusStatMiniBox(
+                            label = "Brier obs/teor",
+                            value = "${String.format(Locale.US, "%.4f", bt.brierObservado)}",
+                            valueColor = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        PlusStatMiniBox(
+                            label = "LogLoss",
+                            value = "${String.format(Locale.US, "%.4f", bt.logLossObservado)}",
+                            valueColor = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        PlusStatMiniBox(
+                            label = "χ² (df=99)",
+                            value = String.format(Locale.US, "%.1f", bt.chi2Presencia),
+                            valueColor = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (bt.comparativaMetodos.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        HorizontalDivider()
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Comparativa walk-forward (${bt.sorteosEvaluados} sorteos reales)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                            Text("Método", style = NumericCellStyle, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.4f))
+                            Text("Media", style = NumericCellStyle, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.8f))
+                            Text("4+%", style = NumericCellStyle, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.7f))
+                            Text("z", style = NumericCellStyle, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.7f))
+                            Text("Brier", style = NumericCellStyle, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.9f))
+                        }
+                        bt.comparativaMetodos.forEach { m ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (m.nombre == "Activa") EmeraldNeon.copy(alpha = 0.12f) else Color.Transparent)
+                                    .padding(vertical = 3.dp, horizontal = 2.dp)
+                            ) {
+                                Text(m.nombre, style = NumericCellStyle, fontSize = 11.sp, fontWeight = if (m.nombre == "Activa") FontWeight.Bold else FontWeight.Normal, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1.4f))
+                                Text(String.format(Locale.US, "%.3f", m.promedioAciertos), style = NumericCellStyle, fontSize = 11.sp, color = if (m.diferenciaVsAzar >= 0) EmeraldNeon else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.8f))
+                                Text(String.format(Locale.US, "%.1f%%", m.pct4Plus), style = NumericCellStyle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(0.7f))
+                                Text(String.format(Locale.US, "%+.2f", m.zScore), style = NumericCellStyle, fontSize = 11.sp, color = if (m.zScore >= 1.5) GoldBright else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.7f))
+                                Text(String.format(Locale.US, "%.4f", m.brierScore), style = NumericCellStyle, fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.weight(0.9f))
+                            }
+                        }
+                    }
+                    if (bt.veredictoHonesto.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            bt.veredictoHonesto,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
         // Sistema de cobertura sin repetir (3 o 4 boletas = 24 o 32 números únicos!)
         if (analisis.sistemasRueda.isNotEmpty()) {
             item {
@@ -2087,9 +2190,9 @@ private fun CandidateExplanationRow(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                if (selected) "En tu boleta · tocar para quitar" else "Tocar para sumar a la boleta",
+                "Prob. ${String.format(Locale.US, "%.1f", stat.probCalibradaPct)}% · Fam. ${stat.consensoFamilias}/4 · Estab. ${stat.estabilidadPct.toInt()}% · ${if (selected) "En tu boleta" else "Tocar para sumar"}",
                 style = MaterialTheme.typography.labelMedium,
-                color = if (selected) EmeraldNeon else MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (selected) EmeraldNeon else if (stat.consensoFamilias >= 3) GoldBright else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

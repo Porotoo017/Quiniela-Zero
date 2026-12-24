@@ -72,10 +72,11 @@ jobs:
       - name: Publicar APK en GitHub Release (descarga directa 1 clic)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v14.1.1
-          name: Quiniela-Zero v14.1.1 (APK Android)
+          tag_name: v14.2.0
+          name: Quiniela-Zero v14.2.0 (APK Android)
           body: |
             Compilación automática verificada de **Quiniela-Zero**.
+            - **v14.2.0 (Rigor Científico Quiniela Plus)**: Target exacto por presencia única (`P(n ∈ 20) = 18,21%`, `E[8] = 1,457`), probabilidad calibrada Beta-Binomial Empirical-Bayes, EWMA multi-escala (`hl=15/45/150`), entropía de Shannon de intervalos, Markov multi-lag (`t-1 + t-2`) con suavizado Dirichlet, consenso de 4 familias independientes, estabilidad multi-ventana (`30/90/240/todo`), alineación total de ruedas disjuntas y calendario con el motor principal, y nuevo panel de calibración walk-forward (`Brier`, `Log-Loss`, `IC 95%`, `z/p`, `χ²` y comparativa real de 6 métodos).
             - **v14.1.1**: Arranque instantáneo en Inicio — elimina el bloqueo en *Preparando tus números...* priorizando el cálculo principal, optimizando el análisis de calendario (sin regex ni parseo repetido sobre ~39.500 sorteos) y usando `collectLatest` para cancelar cálculos viejos al tocar filtros.
             - Calendario Semana/Mes separado por las 5 loterías (SOLO cabezas acertadas, causal sin fuga) + comparador Semana/Mes de las 3 boletas diarias disjuntas de Quiniela Plus indicando cuál tiene más premios (5+ oficiales, 3 modalidades, 4 aciertos y cabezas).
             - Corrección de cierre al sacar foto en el control de Quiniela Plus y 5 loterías: decodificación escalada en segundo plano (sin OOM), EXIF automático, lectura OCR + código de barras secuencial protegida, estado persistido con rememberSaveable y control completo de las 3 modalidades Plus.

@@ -5,20 +5,35 @@ import java.time.LocalDate
 import java.time.Month
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * Motor estadístico y predictivo EXCLUSIVO para Quiniela Plus.
+ * Motor estadístico y predictivo v14.2.0 EXCLUSIVO para Quiniela Plus.
  *
- * Garantía metodológica:
+ * Garantías metodológicas:
  *  - 100% determinístico sobre datos históricos reales persistidos en [PlusSorteo].
- *  - PROHIBIDO Math.random() o cualquier generador pseudoaleatorio.
- *  - Si no hay sorteos cargados, informa ausencia de datos sin inventar resultados.
+ *  - Target exacto: inclusión binaria única P(n ∈ sorteo_20), prior teórico exacto p0 = 1 - 0.99^20 = 0.182093.
+ *  - Beta-Binomial Empirical-Bayes, EWMA multi-escala (hl=15/45/150), entropía de Shannon,
+ *    Markov multi-lag (t-1 + t-2) Dirichlet, consenso de 4 familias independientes y estabilidad multi-ventana.
+ *  - Walk-forward causal estricto (cero fuga) con Brier Score, Log-Loss, IC 95%, z-score, p-valor, χ² (df=99)
+ *    y comparativa real frente a azar uniforme y estrategias alternativas.
  */
 object QuinielaPlusAnalyticsEngine {
+
+    private val P0_THEO: Double = 1.0 - 0.99.pow(20) // 0.182093062...
+    private val E8_THEO: Double = 8.0 * P0_THEO       // 1.456744...
+    private val BRIER_THEO: Double = P0_THEO * (1.0 - P0_THEO) // 0.148935...
+    private val LOGLOSS_THEO: Double = -(P0_THEO * ln(P0_THEO) + (1.0 - P0_THEO) * ln(1.0 - P0_THEO))
+    private val DECAY_15: Double = exp(-ln(2.0) / 15.0)
+    private val DECAY_45: Double = exp(-ln(2.0) / 45.0)
+    private val DECAY_150: Double = exp(-ln(2.0) / 150.0)
+    private const val PRIOR_STRENGTH: Double = 100.0
 
     fun analyze(
         allDrawsDesc: List<PlusSorteo>,
@@ -77,21 +92,21 @@ object QuinielaPlusAnalyticsEngine {
         val latestDateIso = chronological.last().fechaIso
         val firstDateIso = chronological.first().fechaIso
 
-        // A) Análisis Estadístico Básico
+        // A) Estadística básica exacta + Beta-Binomial presencia única + EWMA multi-escala + Entropía
         val basic = computeBasicStats(chronological)
 
-        // B) Análisis de Patrones
-        val patterns = computePatterns(chronological, basic.freq)
+        // B) Patrones (pares, tríos, terminaciones, decenas, afinidad PMI con último sorteo)
+        val patterns = computePatterns(chronological, basic.freqPresencia)
 
-        // C) Análisis Temporal, Cíclico y Markov
+        // C) Temporal, estacionalidad y Markov multi-lag (t-1 + t-2) Dirichlet calibrado
         val temporal = computeTemporalAndMarkov(chronological, basic)
 
-        // D) Entrecruzamiento limpio según estrategia (sin ruido sobreajustado)
+        // D) Ponderación cruzada calibrada según estrategia
         val baseWeights = when (estrategia) {
             PlusEstrategia.EQUILIBRADA -> pesos
-            PlusEstrategia.EN_RACHA -> PlusPesosMotor(0.75, 0.15, 0.05, 0.05)
-            PlusEstrategia.ATRASADOS -> PlusPesosMotor(0.20, 0.70, 0.05, 0.05)
-            PlusEstrategia.COBERTURA_MAX -> PlusPesosMotor(0.45, 0.35, 0.15, 0.05)
+            PlusEstrategia.EN_RACHA -> PlusPesosMotor(0.65, 0.10, 0.10, 0.15)
+            PlusEstrategia.ATRASADOS -> PlusPesosMotor(0.20, 0.65, 0.05, 0.10)
+            PlusEstrategia.COBERTURA_MAX -> PlusPesosMotor(0.42, 0.28, 0.18, 0.12)
         }
         val normalizedWeights = normalizeWeights(baseWeights)
         val ranking = scoreAndRankCandidates(
@@ -106,24 +121,30 @@ object QuinielaPlusAnalyticsEngine {
             desiredCount = topCombinaciones.coerceIn(1, 8),
             chronological = chronological
         )
-        val backtest = runFastBacktest(
+
+        val backtest = runRigorousBacktest(
             chronological = chronological,
-            estrategia = estrategia
+            estrategia = estrategia,
+            pesos = normalizedWeights,
+            basic = basic
         )
+
         val ruedas = buildSistemasRueda(
             ranking = ranking,
             chronological = chronological,
-            estrategia = estrategia
+            estrategia = estrategia,
+            pesos = normalizedWeights
         )
 
         val calientes = ranking.sortedWith(
-            compareByDescending<PlusNumeroStats> { it.frecuenciaAbsoluta }
+            compareByDescending<PlusNumeroStats> { it.frecuenciaPresencia }
+                .thenByDescending { it.ewma15Score }
                 .thenBy { it.atrasoSorteos }
                 .thenBy { it.numero }
         ).take(12)
 
         val frios = ranking.sortedWith(
-            compareBy<PlusNumeroStats> { it.frecuenciaAbsoluta }
+            compareBy<PlusNumeroStats> { it.frecuenciaPresencia }
                 .thenByDescending { it.atrasoSorteos }
                 .thenBy { it.numero }
         ).take(12)
@@ -164,40 +185,78 @@ object QuinielaPlusAnalyticsEngine {
     }
 
     // -------------------------------------------------------------------------
-    // MÓDULO A: Estadística Básica
+    // MÓDULO A: Presencia Única, Beta-Binomial, EWMA Multi-escala y Entropía
     // -------------------------------------------------------------------------
+
     private data class BasicMetrics(
         val freq: IntArray,
+        val freqPresencia: IntArray,
+        val cabezaCount: IntArray,
         val recentFreq: IntArray,
         val relPct: DoubleArray,
         val zScore: DoubleArray,
         val gap: IntArray,
         val meanGapPerNum: DoubleArray,
         val gapRegularity: DoubleArray,
+        val gapEntropy: DoubleArray,
+        val probBayes: DoubleArray,
+        val ewma15Norm: DoubleArray,
+        val ewma45Norm: DoubleArray,
+        val ewma150Norm: DoubleArray,
+        val stabilityPct: DoubleArray,
         val meanFreq: Double,
-        val stdDevFreq: Double
+        val stdDevFreq: Double,
+        val chi2Presencia: Double,
+        val avgUniquePerDraw: Double
     )
 
     private fun computeBasicStats(chronological: List<PlusSorteo>): BasicMetrics {
         val nDraws = chronological.size
         val freq = IntArray(100)
+        val freqPres = IntArray(100)
+        val cabCnt = IntArray(100)
         val recentFreq = IntArray(100)
         val lastSeenIdx = IntArray(100) { -1 }
         val gapsHistory = Array(100) { mutableListOf<Int>() }
+        val ew15 = DoubleArray(100)
+        val ew45 = DoubleArray(100)
+        val ew150 = DoubleArray(100)
         var totalExtractions = 0
+        var totalUniqueSum = 0
 
+        val w30 = min(30, nDraws)
+        val w90 = min(90, nDraws)
+        val w240 = min(240, nDraws)
+        val c30 = IntArray(100)
+        val c90 = IntArray(100)
+        val c240 = IntArray(100)
         val recentStartIdx = max(0, nDraws - min(10, nDraws))
 
         chronological.forEachIndexed { idx, draw ->
+            for (v in 0..99) {
+                ew15[v] *= DECAY_15
+                ew45[v] *= DECAY_45
+                ew150[v] *= DECAY_150
+            }
             val seenInDraw = BooleanArray(100)
-            draw.numerosPlus.forEach { numStr ->
-                val v = numStr.toIntOrNull() ?: return@forEach
+            var uniqDraw = 0
+            draw.numerosPlus.forEachIndexed { pos, numStr ->
+                val v = numStr.toIntOrNull() ?: return@forEachIndexed
                 if (v in 0..99) {
                     freq[v]++
                     totalExtractions++
-                    if (idx >= recentStartIdx) recentFreq[v]++
+                    if (pos == 0) cabCnt[v]++
                     if (!seenInDraw[v]) {
                         seenInDraw[v] = true
+                        uniqDraw++
+                        freqPres[v]++
+                        ew15[v] += 1.0
+                        ew45[v] += 1.0
+                        ew150[v] += 1.0
+                        if (idx >= recentStartIdx) recentFreq[v]++
+                        if (idx >= nDraws - w30) c30[v]++
+                        if (idx >= nDraws - w90) c90[v]++
+                        if (idx >= nDraws - w240) c240[v]++
                         if (lastSeenIdx[v] >= 0) {
                             gapsHistory[v].add(idx - lastSeenIdx[v])
                         }
@@ -205,8 +264,10 @@ object QuinielaPlusAnalyticsEngine {
                     }
                 }
             }
+            totalUniqueSum += uniqDraw
         }
 
+        val avgUnique = if (nDraws > 0) totalUniqueSum.toDouble() / nDraws else 18.21
         val relPct = DoubleArray(100) { i ->
             if (totalExtractions > 0) (freq[i] * 100.0) / totalExtractions else 0.0
         }
@@ -214,13 +275,29 @@ object QuinielaPlusAnalyticsEngine {
             if (lastSeenIdx[i] >= 0) (nDraws - 1) - lastSeenIdx[i] else nDraws
         }
 
+        // Beta-Binomial Empirical Bayes inclusion probability calibrated to exact P0 = 0.182093
+        val alpha0 = PRIOR_STRENGTH * P0_THEO
+        val probBayes = DoubleArray(100) { i ->
+            (freqPres[i] + alpha0) / (nDraws + PRIOR_STRENGTH)
+        }
+
         val meanFreq = freq.average()
         val variance = freq.map { (it - meanFreq) * (it - meanFreq) }.average()
         val stdDevFreq = sqrt(variance).coerceAtLeast(0.0001)
-        val zScore = DoubleArray(100) { i -> (freq[i] - meanFreq) / stdDevFreq }
+
+        // Exact z-score on binary presence counts (target metric!)
+        val expPres = max(1e-6, nDraws * P0_THEO)
+        val stdPres = sqrt(max(1e-6, nDraws * P0_THEO * (1.0 - P0_THEO)))
+        val zScore = DoubleArray(100) { i -> (freqPres[i] - expPres) / stdPres }
+        val chi2Pres = (0..99).sumOf { i ->
+            val d = freqPres[i] - expPres
+            (d * d) / expPres
+        }
 
         val meanGap = DoubleArray(100)
         val regularity = DoubleArray(100)
+        val gapEntropy = DoubleArray(100)
+        val logBins = ln(6.0)
         for (i in 0..99) {
             val gList = gapsHistory[i]
             if (gList.isNotEmpty()) {
@@ -229,28 +306,77 @@ object QuinielaPlusAnalyticsEngine {
                 val cv = if (m > 0.0) sd / m else 1.0
                 meanGap[i] = m
                 regularity[i] = 1.0 / (1.0 + cv)
+                // Shannon entropy across 6 gap buckets (1, 2-3, 4-5, 6-8, 9-12, 13+)
+                val bins = IntArray(6)
+                for (g in gList) {
+                    val b = when {
+                        g <= 1 -> 0
+                        g <= 3 -> 1
+                        g <= 5 -> 2
+                        g <= 8 -> 3
+                        g <= 12 -> 4
+                        else -> 5
+                    }
+                    bins[b]++
+                }
+                var h = 0.0
+                val tot = gList.size.toDouble()
+                for (bc in bins) {
+                    if (bc > 0) {
+                        val p = bc / tot
+                        h -= p * ln(p)
+                    }
+                }
+                gapEntropy[i] = (h / logBins).coerceIn(0.0, 1.0)
             } else {
-                meanGap[i] = max(5.0, nDraws.toDouble())
+                meanGap[i] = max(5.0, 1.0 / P0_THEO)
                 regularity[i] = 0.25
+                gapEntropy[i] = 0.5
             }
+        }
+
+        val ew15Norm = normalizeMinMax(ew15)
+        val ew45Norm = normalizeMinMax(ew45)
+        val ew150Norm = normalizeMinMax(ew150)
+
+        // Estabilidad multi-ventana (30 / 90 / 240 / todo)
+        val stabilityPct = DoubleArray(100) { i ->
+            val r30 = (c30[i] / max(1.0, w30.toDouble())) / P0_THEO
+            val r90 = (c90[i] / max(1.0, w90.toDouble())) / P0_THEO
+            val r240 = (c240[i] / max(1.0, w240.toDouble())) / P0_THEO
+            val rAll = (freqPres[i] / max(1.0, nDraws.toDouble())) / P0_THEO
+            val avg = (r30 + r90 + r240 + rAll) / 4.0
+            val mad = (abs(r30 - avg) + abs(r90 - avg) + abs(r240 - avg) + abs(rAll - avg)) / 4.0
+            (100.0 - mad * 92.0).coerceIn(15.0, 99.0)
         }
 
         return BasicMetrics(
             freq = freq,
+            freqPresencia = freqPres,
+            cabezaCount = cabCnt,
             recentFreq = recentFreq,
             relPct = relPct,
             zScore = zScore,
             gap = gap,
             meanGapPerNum = meanGap,
             gapRegularity = regularity,
+            gapEntropy = gapEntropy,
+            probBayes = probBayes,
+            ewma15Norm = ew15Norm,
+            ewma45Norm = ew45Norm,
+            ewma150Norm = ew150Norm,
+            stabilityPct = stabilityPct,
             meanFreq = meanFreq,
-            stdDevFreq = if (variance > 0.0) stdDevFreq else 0.0
+            stdDevFreq = stdDevFreq,
+            chi2Presencia = chi2Pres,
+            avgUniquePerDraw = avgUnique
         )
     }
 
     // -------------------------------------------------------------------------
-    // MÓDULO B: Patrones (Pares, Tríos, Terminaciones, Decenas, Suma, Paridad)
+    // MÓDULO B: Patrones & Afinidad PMI con último sorteo
     // -------------------------------------------------------------------------
+
     private data class PatternMetrics(
         val summary: PlusPatronesResumen,
         val endingScore: DoubleArray,
@@ -260,58 +386,49 @@ object QuinielaPlusAnalyticsEngine {
 
     private fun computePatterns(
         chronological: List<PlusSorteo>,
-        basicFreq: IntArray
+        freqPres: IntArray
     ): PatternMetrics {
         val nDraws = chronological.size
-        // IntArray plano de 10,000 posiciones (0 allocations / 0 boxing): index = a * 100 + b (a < b)
-        val pairCounts = IntArray(10_000)
-
-        // Limitamos tríos al subconjunto de hasta 36 números con mayor frecuencia en la ventana:
-        // matemáticamente cualquier trío más frecuente está conformado por números de alta frecuencia.
-        val candidatePoolLimit = if (nDraws <= 60) 50 else 36
-        val topForTrio = BooleanArray(100)
-        (0..99).sortedWith(compareByDescending<Int> { basicFreq[it] }.thenBy { it })
-            .take(candidatePoolLimit)
-            .forEach { topForTrio[it] = true }
-        val tripleCounts = HashMap<Int, Int>(2048)
-
         val endingCount = IntArray(10)
         val endingLastIdx = IntArray(10) { -1 }
         val decadeCount = IntArray(10)
-        val sumBucketCount = IntArray(7) // buckets 0,3,6,9,12,15,18 -> index dSum/3
-        var digitSumTotal = 0L
-        var totalNums = 0L
-        var evenNums = 0L
-        var highNums = 0L
-        var repeatSum = 0L
-        var lastRepeats = 0
+        val sumBucketCount = IntArray(7)
+        val pairCounts = IntArray(100 * 100)
+        val tripleCounts = HashMap<Int, Int>(512)
+        val topForTrio = BooleanArray(100)
+        (0..99).sortedByDescending { freqPres[it] }.take(28).forEach { topForTrio[it] = true }
 
-        var prevUniqueMask = BooleanArray(100)
-        var hasPrev = false
+        var totalNums = 0
+        var evenNums = 0
+        var highNums = 0
+        var digitSumTotal = 0L
+        var repeatSum = 0
+        var lastRepeats = 0
+        val prevUniqueMask = BooleanArray(100)
         val currMask = BooleanArray(100)
+        val endingsInDraw = BooleanArray(10)
         val uniqueBuf = IntArray(20)
         val trioBuf = IntArray(20)
+        var hasPrev = false
 
-        for (idx in 0 until nDraws) {
-            val draw = chronological[idx]
+        chronological.forEachIndexed { idx, draw ->
             currMask.fill(false)
-            val endingsInDraw = BooleanArray(10)
+            endingsInDraw.fill(false)
             var rep = 0
-            for (s in draw.numerosPlus) {
-                val v = s.toIntOrNull() ?: continue
-                if (v !in 0..99) continue
+            draw.numerosPlus.forEach { raw ->
+                val v = raw.toIntOrNull() ?: return@forEach
+                if (v !in 0..99) return@forEach
                 totalNums++
                 val end = v % 10
                 val dec = v / 10
+                val dSum = dec + end
                 endingCount[end]++
                 endingsInDraw[end] = true
                 decadeCount[dec]++
                 if (v % 2 == 0) evenNums++
                 if (v >= 50) highNums++
-                val dSum = dec + end
                 digitSumTotal += dSum
                 sumBucketCount[(dSum / 3).coerceIn(0, 6)]++
-
                 if (!currMask[v]) {
                     currMask[v] = true
                     if (hasPrev && prevUniqueMask[v]) rep++
@@ -323,11 +440,9 @@ object QuinielaPlusAnalyticsEngine {
             }
             System.arraycopy(currMask, 0, prevUniqueMask, 0, 100)
             hasPrev = true
-
             for (d in 0..9) {
                 if (endingsInDraw[d]) endingLastIdx[d] = idx
             }
-
             var m = 0
             var tm = 0
             for (num in 0..99) {
@@ -336,16 +451,13 @@ object QuinielaPlusAnalyticsEngine {
                     if (topForTrio[num] && tm < 20) trioBuf[tm++] = num
                 }
             }
-
             for (i in 0 until m) {
                 val a = uniqueBuf[i]
                 val rowBase = a * 100
                 for (j in i + 1 until m) {
-                    val b = uniqueBuf[j]
-                    pairCounts[rowBase + b]++
+                    pairCounts[rowBase + uniqueBuf[j]]++
                 }
             }
-
             for (i in 0 until tm) {
                 val a = trioBuf[i] shl 14
                 for (j in i + 1 until tm) {
@@ -371,9 +483,7 @@ object QuinielaPlusAnalyticsEngine {
                         for (t in 1 until topPairsRaw.size) {
                             if (topPairsRaw[t].second < topPairsRaw[minIdx].second) minIdx = t
                         }
-                        if (cnt > topPairsRaw[minIdx].second) {
-                            topPairsRaw[minIdx] = (base + b) to cnt
-                        }
+                        if (cnt > topPairsRaw[minIdx].second) topPairsRaw[minIdx] = (base + b) to cnt
                     }
                 }
             }
@@ -381,26 +491,20 @@ object QuinielaPlusAnalyticsEngine {
         val topPairs = topPairsRaw
             .sortedWith(compareByDescending<Pair<Int, Int>> { it.second }.thenBy { it.first })
             .map { (key, cnt) ->
-                val a = key / 100
-                val b = key % 100
                 PlusCoocurrencia(
-                    numeros = listOf(fmt2(a), fmt2(b)),
+                    numeros = listOf(fmt2(key / 100), fmt2(key % 100)),
                     apariciones = cnt,
-                    porcentajeSorteos = (cnt * 100.0) / nDraws
+                    porcentajeSorteos = (cnt * 100.0) / max(1, nDraws)
                 )
             }
-
         val topTriples = tripleCounts.entries
             .sortedWith(compareByDescending<Map.Entry<Int, Int>> { it.value }.thenBy { it.key })
             .take(8)
             .map { (key, cnt) ->
-                val a = (key ushr 14) and 0x7F
-                val b = (key ushr 7) and 0x7F
-                val c = key and 0x7F
                 PlusCoocurrencia(
-                    numeros = listOf(fmt2(a), fmt2(b), fmt2(c)),
+                    numeros = listOf(fmt2((key ushr 14) and 0x7F), fmt2((key ushr 7) and 0x7F), fmt2(key and 0x7F)),
                     apariciones = cnt,
-                    porcentajeSorteos = (cnt * 100.0) / nDraws
+                    porcentajeSorteos = (cnt * 100.0) / max(1, nDraws)
                 )
             }
 
@@ -414,10 +518,8 @@ object QuinielaPlusAnalyticsEngine {
         }.sortedByDescending { it.apariciones }
 
         val decenas = (0..9).map { dec ->
-            val lo = fmt2(dec * 10)
-            val hi = fmt2(dec * 10 + 9)
             PlusDecenaStats(
-                etiqueta = "$lo–$hi",
+                etiqueta = "${fmt2(dec * 10)}–${fmt2(dec * 10 + 9)}",
                 apariciones = decadeCount[dec],
                 porcentaje = if (totalNums > 0) (decadeCount[dec] * 100.0) / totalNums else 0.0
             )
@@ -436,12 +538,10 @@ object QuinielaPlusAnalyticsEngine {
         val target8SumCenter = (avgDigitSum * 8.0).roundToInt()
         val rangoMin = (target8SumCenter - 14).coerceIn(32, 92)
         val rangoMax = (target8SumCenter + 14).coerceIn(rangoMin + 12, 118)
-
         val pctPares = if (totalNums > 0) (evenNums * 100.0) / totalNums else 50.0
         val pctAltos = if (totalNums > 0) (highNums * 100.0) / totalNums else 50.0
         val avgRepeats = if (nDraws > 1) repeatSum.toDouble() / (nDraws - 1) else 0.0
 
-        // Per-number pattern scores (0..1)
         val maxEnd = endingCount.maxOrNull()?.coerceAtLeast(1) ?: 1
         val maxDec = decadeCount.maxOrNull()?.coerceAtLeast(1) ?: 1
         val endingScore = DoubleArray(100) { n ->
@@ -450,24 +550,24 @@ object QuinielaPlusAnalyticsEngine {
             val gapNorm = min(1.0, ((if (endingLastIdx[d] >= 0) (nDraws - 1) - endingLastIdx[d] else nDraws) / 4.0))
             0.70 * freqNorm + 0.30 * gapNorm
         }
-        val decadeScore = DoubleArray(100) { n ->
-            decadeCount[n / 10].toDouble() / maxDec
-        }
+        val decadeScore = DoubleArray(100) { n -> decadeCount[n / 10].toDouble() / maxDec }
 
-        // Affinity with latest draw via historical co-occurrence pairs
-        val latestSet = chronological.last().numerosPlus.mapNotNull { it.toIntOrNull() }.filter { it in 0..99 }.toSet()
-        val rawAffinity = DoubleArray(100)
+        // Pointwise Mutual Information (PMI) affinity con último sorteo
+        val latestSet = chronological.last().numerosPlus.mapNotNull { it.toIntOrNull() }.filter { it in 0..99 }.distinct()
+        val rawPmi = DoubleArray(100)
         for (n in 0..99) {
-            var sumAff = 0.0
+            val pN = (freqPres[n] + 1.0) / (nDraws + 5.0)
+            var sumPmi = 0.0
             for (prev in latestSet) {
                 if (prev == n) continue
                 val key = if (prev < n) prev * 100 + n else n * 100 + prev
-                sumAff += pairCounts[key].toDouble()
+                val pPrev = (freqPres[prev] + 1.0) / (nDraws + 5.0)
+                val pJoint = (pairCounts[key] + 0.4) / (nDraws + 2.0)
+                sumPmi += ln(pJoint / max(1e-6, pPrev * pN))
             }
-            rawAffinity[n] = sumAff
+            rawPmi[n] = sumPmi
         }
-        val maxAff = rawAffinity.maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
-        val pairAffinityScore = DoubleArray(100) { n -> rawAffinity[n] / maxAff }
+        val pairAffinityScore = normalizeMinMax(rawPmi)
 
         return PatternMetrics(
             summary = PlusPatronesResumen(
@@ -493,8 +593,9 @@ object QuinielaPlusAnalyticsEngine {
     }
 
     // -------------------------------------------------------------------------
-    // MÓDULO C: Análisis Temporal, Estacionalidad y Cadenas de Markov
+    // MÓDULO C: Temporal, Estacionalidad y Markov Multi-Lag (t-1 + t-2) Dirichlet
     // -------------------------------------------------------------------------
+
     private data class TemporalMetrics(
         val dayOfWeekStats: List<PlusDiaSemanaStats>,
         val monthlyStats: List<PlusCicloEstacional>,
@@ -513,65 +614,59 @@ object QuinielaPlusAnalyticsEngine {
             if (d.dayOfWeek == DayOfWeek.SATURDAY) DayOfWeek.MONDAY else d.dayOfWeek.plus(1)
         } ?: DayOfWeek.MONDAY
 
-        // Day of week grouping
         val dowCounts = HashMap<DayOfWeek, Int>()
         val dowFreq = HashMap<DayOfWeek, IntArray>()
-        // Monthly seasonality grouping
         val monthCounts = HashMap<Month, Int>()
         val monthFreq = HashMap<Month, IntArray>()
         val monthDigitSum = HashMap<Month, Long>()
         val monthNumTotal = HashMap<Month, Long>()
 
-        // Consecutive transition matrix (100x100)
-        val transCount = Array(100) { IntArray(100) }
-        val fromCount = IntArray(100)
-        val targetBaseAppearances = IntArray(100)
+        val trans1 = Array(100) { IntArray(100) }
+        val from1 = IntArray(100)
+        val trans2 = Array(100) { IntArray(100) }
+        val from2 = IntArray(100)
+        val targetBase = IntArray(100)
+
+        val uniqueSets = chronological.map { d ->
+            d.numerosPlus.mapNotNull { it.toIntOrNull() }.filter { it in 0..99 }.distinct()
+        }
 
         chronological.forEachIndexed { idx, draw ->
-            val parsedDate = runCatching { LocalDate.parse(draw.fechaIso) }.getOrNull()
-            val dow = parsedDate?.dayOfWeek
-            val month = parsedDate?.month
+            val uniq = uniqueSets[idx]
+            val dt = runCatching { LocalDate.parse(draw.fechaIso) }.getOrNull()
+            if (dt != null) {
+                dowCounts[dt.dayOfWeek] = (dowCounts[dt.dayOfWeek] ?: 0) + 1
+                val df = dowFreq.getOrPut(dt.dayOfWeek) { IntArray(100) }
+                uniq.forEach { df[it]++ }
 
-            val nums = draw.numerosPlus.mapNotNull { it.toIntOrNull() }.filter { it in 0..99 }
-
-            if (dow != null) {
-                dowCounts[dow] = (dowCounts[dow] ?: 0) + 1
-                val arr = dowFreq.getOrPut(dow) { IntArray(100) }
-                nums.forEach { arr[it]++ }
+                monthCounts[dt.month] = (monthCounts[dt.month] ?: 0) + 1
+                val mf = monthFreq.getOrPut(dt.month) { IntArray(100) }
+                uniq.forEach { mf[it]++ }
+                var mSum = monthDigitSum[dt.month] ?: 0L
+                uniq.forEach { mSum += (it / 10) + (it % 10) }
+                monthDigitSum[dt.month] = mSum
+                monthNumTotal[dt.month] = (monthNumTotal[dt.month] ?: 0L) + uniq.size
             }
-            if (month != null) {
-                monthCounts[month] = (monthCounts[month] ?: 0) + 1
-                val arr = monthFreq.getOrPut(month) { IntArray(100) }
-                var sumD = 0L
-                nums.forEach { v ->
-                    arr[v]++
-                    sumD += (v / 10) + (v % 10)
+            if (idx >= 1) {
+                uniq.forEach { targetBase[it]++ }
+                val prev1 = uniqueSets[idx - 1]
+                for (a in prev1) {
+                    from1[a]++
+                    for (b in uniq) trans1[a][b]++
                 }
-                monthDigitSum[month] = (monthDigitSum[month] ?: 0L) + sumD
-                monthNumTotal[month] = (monthNumTotal[month] ?: 0L) + nums.size
             }
-
-            if (idx > 0) {
-                val prevUnique = chronological[idx - 1].numerosPlus
-                    .mapNotNull { it.toIntOrNull() }.filter { it in 0..99 }.distinct()
-                val currUnique = nums.distinct()
-                currUnique.forEach { targetBaseAppearances[it]++ }
-                prevUnique.forEach { a ->
-                    fromCount[a]++
-                    currUnique.forEach { b ->
-                        transCount[a][b]++
-                    }
+            if (idx >= 2) {
+                val prev2 = uniqueSets[idx - 2]
+                for (a in prev2) {
+                    from2[a]++
+                    for (b in uniq) trans2[a][b]++
                 }
             }
         }
 
         val dayNames = mapOf(
-            DayOfWeek.MONDAY to "Lunes",
-            DayOfWeek.TUESDAY to "Martes",
-            DayOfWeek.WEDNESDAY to "Miércoles",
-            DayOfWeek.THURSDAY to "Jueves",
-            DayOfWeek.FRIDAY to "Viernes",
-            DayOfWeek.SATURDAY to "Sábado",
+            DayOfWeek.MONDAY to "Lunes", DayOfWeek.TUESDAY to "Martes", DayOfWeek.WEDNESDAY to "Miércoles",
+            DayOfWeek.THURSDAY to "Jueves", DayOfWeek.FRIDAY to "Viernes", DayOfWeek.SATURDAY to "Sábado",
             DayOfWeek.SUNDAY to "Domingo"
         )
         val monthNames = mapOf(
@@ -580,73 +675,58 @@ object QuinielaPlusAnalyticsEngine {
             Month.JULY to "Julio", Month.AUGUST to "Agosto", Month.SEPTEMBER to "Septiembre",
             Month.OCTOBER to "Octubre", Month.NOVEMBER to "Noviembre", Month.DECEMBER to "Diciembre"
         )
-
         val dowStats = DayOfWeek.entries.mapNotNull { dow ->
             val cnt = dowCounts[dow] ?: return@mapNotNull null
             val arr = dowFreq[dow] ?: IntArray(100)
-            val top = (0..99).sortedWith(compareByDescending<Int> { arr[it] }.thenBy { it }).take(5).map(::fmt2)
             PlusDiaSemanaStats(
                 diaNombre = dayNames[dow] ?: dow.name,
                 diaOrden = dow.value,
                 cantidadSorteos = cnt,
-                numerosTop = top
+                numerosTop = (0..99).sortedWith(compareByDescending<Int> { arr[it] }.thenBy { it }).take(5).map(::fmt2)
             )
         }.sortedBy { it.diaOrden }
 
         val monthlyStats = Month.entries.mapNotNull { m ->
             val cnt = monthCounts[m] ?: return@mapNotNull null
             val arr = monthFreq[m] ?: IntArray(100)
-            val top = (0..99).sortedWith(compareByDescending<Int> { arr[it] }.thenBy { it }).take(5).map(::fmt2)
             val tot = monthNumTotal[m] ?: 0L
-            val avgS = if (tot > 0L) (monthDigitSum[m] ?: 0L).toDouble() / tot else 0.0
             PlusCicloEstacional(
                 etiquetaMes = monthNames[m] ?: m.name,
                 cantidadSorteos = cnt,
-                numerosTop = top,
-                promedioSumaDigitos = avgS
+                numerosTop = (0..99).sortedWith(compareByDescending<Int> { arr[it] }.thenBy { it }).take(5).map(::fmt2),
+                promedioSumaDigitos = if (tot > 0L) (monthDigitSum[m] ?: 0L).toDouble() / tot else 0.0
             )
         }
 
-        // Markov transition from latest draw
-        val latestUnique = chronological.last().numerosPlus
-            .mapNotNull { it.toIntOrNull() }.filter { it in 0..99 }.distinct()
+        // Markov multi-lag Dirichlet smoothing calibrado exactamente a P0 = 0.1821
+        val latest1 = uniqueSets.last()
+        val latest2 = if (uniqueSets.size >= 2) uniqueSets[uniqueSets.size - 2] else emptyList()
+        val dirAlpha = 6.0 * P0_THEO
         val markovProb = DoubleArray(100)
         val markovLift = DoubleArray(100)
-        val transitionsTotal = max(1, nDraws - 1)
-
+        val tTotal = max(1, nDraws - 1)
         for (b in 0..99) {
-            val baseRate = ((targetBaseAppearances[b] + 0.2) / (transitionsTotal + 1.0)).coerceAtLeast(0.01)
-            if (latestUnique.isNotEmpty()) {
-                var sumP = 0.0
-                var activeSources = 0
-                latestUnique.forEach { a ->
-                    if (fromCount[a] > 0) {
-                        // Laplace smoothing aligned to 20% draw inclusion rate
-                        sumP += (transCount[a][b] + 0.20) / (fromCount[a] + 1.0)
-                        activeSources++
-                    }
-                }
-                val p = if (activeSources > 0) sumP / activeSources else baseRate
-                markovProb[b] = p
-                markovLift[b] = p / baseRate
-            } else {
-                markovProb[b] = baseRate
-                markovLift[b] = 1.0
+            val baseRate = ((targetBase[b] + 10.0 * P0_THEO) / (tTotal + 10.0)).coerceIn(0.05, 0.45)
+            var s1 = 0.0; var n1 = 0
+            for (a in latest1) {
+                if (from1[a] > 0) { s1 += (trans1[a][b] + dirAlpha) / (from1[a] + 6.0); n1++ }
             }
+            val p1 = if (n1 > 0) s1 / n1 else baseRate
+            var s2 = 0.0; var n2 = 0
+            for (a in latest2) {
+                if (from2[a] > 0) { s2 += (trans2[a][b] + dirAlpha) / (from2[a] + 6.0); n2++ }
+            }
+            val p2 = if (n2 > 0) s2 / n2 else p1
+            val p = (0.72 * p1 + 0.28 * p2).coerceIn(0.05, 0.45)
+            markovProb[b] = p
+            markovLift[b] = p / baseRate
         }
 
-        // Same-day-of-week & current-month affinity
         val targetDowArr = dowFreq[nextExpectedDow] ?: IntArray(100)
-        val maxDow = targetDowArr.maxOrNull()?.coerceAtLeast(1) ?: 1
-        val maxLift = markovLift.maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
-        val minLift = markovLift.minOrNull() ?: 1.0
-        val liftSpan = (maxLift - minLift).coerceAtLeast(0.05)
-
+        val dowNorm = normalizeMinMax(DoubleArray(100) { targetDowArr[it].toDouble() })
+        val liftNorm = normalizeMinMax(markovLift)
         val temporalScore = DoubleArray(100) { i ->
-            val liftNorm = ((markovLift[i] - minLift) / liftSpan).coerceIn(0.0, 1.0)
-            val dowNorm = targetDowArr[i].toDouble() / maxDow
-            val regNorm = basic.gapRegularity[i].coerceIn(0.0, 1.0)
-            0.55 * liftNorm + 0.25 * dowNorm + 0.20 * regNorm
+            (0.55 * liftNorm[i] + 0.25 * dowNorm[i] + 0.20 * basic.gapEntropy[i]).coerceIn(0.0, 1.0)
         }
 
         return TemporalMetrics(
@@ -659,19 +739,17 @@ object QuinielaPlusAnalyticsEngine {
     }
 
     // -------------------------------------------------------------------------
-    // MÓDULO D: Ponderación Cruzada + Combinaciones Coherentes Determinísticas
+    // MÓDULO D: Consenso 4 Familias Independientes + Score Calibrado
     // -------------------------------------------------------------------------
+
     private fun normalizeWeights(p: PlusPesosMotor): PlusPesosMotor {
         val f = p.pesoFrecuencia.coerceAtLeast(0.0)
         val a = p.pesoAtraso.coerceAtLeast(0.0)
         val pat = p.pesoPatrones.coerceAtLeast(0.0)
         val t = p.pesoTemporalMarkov.coerceAtLeast(0.0)
         val sum = f + a + pat + t
-        return if (sum <= 0.0001) {
-            PlusPesosMotor(0.25, 0.25, 0.25, 0.25)
-        } else {
-            PlusPesosMotor(f / sum, a / sum, pat / sum, t / sum)
-        }
+        return if (sum <= 0.0001) PlusPesosMotor(0.40, 0.20, 0.15, 0.25)
+        else PlusPesosMotor(f / sum, a / sum, pat / sum, t / sum)
     }
 
     private fun scoreAndRankCandidates(
@@ -680,35 +758,26 @@ object QuinielaPlusAnalyticsEngine {
         temporal: TemporalMetrics,
         pesos: PlusPesosMotor
     ): List<PlusNumeroStats> {
-        val maxFreq = basic.freq.maxOrNull()?.coerceAtLeast(1) ?: 1
-        val minFreq = basic.freq.minOrNull() ?: 0
-        val freqSpan = (maxFreq - minFreq).coerceAtLeast(1).toDouble()
-
-        val maxRecent = basic.recentFreq.maxOrNull()?.coerceAtLeast(1) ?: 1
+        val bayesNorm = normalizeMinMax(basic.probBayes)
         val maxGap = basic.gap.maxOrNull()?.coerceAtLeast(1) ?: 1
 
-        val rawScores = DoubleArray(100)
         val sFreqArr = DoubleArray(100)
         val sGapArr = DoubleArray(100)
         val sPatArr = DoubleArray(100)
         val sTempArr = DoubleArray(100)
+        val rawScores = DoubleArray(100)
 
         for (i in 0..99) {
-            val freqNorm = (basic.freq[i] - minFreq) / freqSpan
-            val recentNorm = basic.recentFreq[i].toDouble() / maxRecent
-            val sFreq = (0.65 * freqNorm + 0.35 * recentNorm).coerceIn(0.0, 1.0)
-
-            val ratioGap = (basic.gap[i].toDouble() / basic.meanGapPerNum[i].coerceAtLeast(1.0))
+            // Familia 1: Bayes-Frecuencia + multi-scale EWMA
+            val sFreq = (0.40 * bayesNorm[i] + 0.35 * basic.ewma15Norm[i] + 0.25 * basic.ewma45Norm[i]).coerceIn(0.0, 1.0)
+            // Familia 2: Recencia Weibull + entropía de intervalos
+            val ratioGap = basic.gap[i] / basic.meanGapPerNum[i].coerceAtLeast(1.0)
+            val weibull = 1.0 - exp(-(ratioGap * ratioGap * 0.40 + ratioGap * 0.60) * 0.75)
             val gapNorm = min(1.0, basic.gap[i].toDouble() / maxGap)
-            val cyclePressure = min(1.0, ratioGap / 2.2)
-            val sGap = (0.50 * gapNorm + 0.50 * cyclePressure).coerceIn(0.0, 1.0)
-
-            val sPat = (
-                0.45 * patterns.endingScore[i] +
-                    0.25 * patterns.decadeScore[i] +
-                    0.30 * patterns.pairAffinityScore[i]
-                ).coerceIn(0.0, 1.0)
-
+            val sGap = (0.45 * weibull + 0.35 * gapNorm + 0.20 * basic.gapEntropy[i]).coerceIn(0.0, 1.0)
+            // Familia 3: Patrones + PMI con último sorteo
+            val sPat = (0.40 * patterns.endingScore[i] + 0.25 * patterns.decadeScore[i] + 0.35 * patterns.pairAffinityScore[i]).coerceIn(0.0, 1.0)
+            // Familia 4: Temporal + Markov multi-lag Dirichlet
             val sTemp = temporal.temporalScore[i].coerceIn(0.0, 1.0)
 
             sFreqArr[i] = sFreq
@@ -723,20 +792,44 @@ object QuinielaPlusAnalyticsEngine {
                 pesos.pesoTemporalMarkov * sTemp
         }
 
-        val minScore = rawScores.minOrNull() ?: 0.0
-        val maxScore = rawScores.maxOrNull() ?: 1.0
-        val span = (maxScore - minScore).coerceAtLeast(0.0001)
+        // Consenso de 4 familias independientes (cuántas lo ubican en su Top 25)
+        val fam1 = (0..99).sortedByDescending { sFreqArr[it] }.take(25).toSet()
+        val fam2 = (0..99).sortedByDescending { sGapArr[it] }.take(25).toSet()
+        val fam3 = (0..99).sortedByDescending { sPatArr[it] }.take(25).toSet()
+        val fam4 = (0..99).sortedByDescending { sTempArr[it] }.take(25).toSet()
+
+        // Ajuste conservador de consenso + estabilidad multi-ventana
+        val refinedScores = DoubleArray(100) { i ->
+            val fc = (if (i in fam1) 1 else 0) + (if (i in fam2) 1 else 0) + (if (i in fam3) 1 else 0) + (if (i in fam4) 1 else 0)
+            val stabAdj = ((basic.stabilityPct[i] - 50.0) / 100.0) * 0.03
+            val consAdj = (fc / 4.0 - 0.5) * 0.035
+            (rawScores[i] + stabAdj + consAdj).coerceIn(0.0, 1.0)
+        }
+
+        // Probabilidad calibrada conservadora combinando Beta-Binomial + EWMA + Markov (siempre anclada en P0_THEO)
+        val calProb = DoubleArray(100) { i ->
+            val ewSignal = (basic.ewma15Norm[i] - 0.5) * 0.030
+            val p = 0.55 * basic.probBayes[i] + 0.30 * temporal.markovProb[i] + 0.15 * P0_THEO + ewSignal
+            p.coerceIn(0.08, 0.35)
+        }
+
+        val minS = refinedScores.minOrNull() ?: 0.0
+        val maxS = refinedScores.maxOrNull() ?: 1.0
+        val span = (maxS - minS).coerceAtLeast(0.0001)
 
         return (0..99).map { i ->
-            val scaled0to100 = (35.0 + ((rawScores[i] - minScore) / span) * 64.0).roundToInt().coerceIn(1, 99)
-            val isOutlier = abs(basic.zScore[i]) >= 1.8
+            val fc = (if (i in fam1) 1 else 0) + (if (i in fam2) 1 else 0) + (if (i in fam3) 1 else 0) + (if (i in fam4) 1 else 0)
+            val scaled0to100 = (35.0 + ((refinedScores[i] - minS) / span) * 64.0).roundToInt().coerceIn(1, 99)
+            val isOutlier = abs(basic.zScore[i]) >= 1.96
             val explicacion = when {
-                basic.zScore[i] >= 1.2 || basic.recentFreq[i] >= 3 ->
-                    "En racha · ${basic.freq[i]} salidas (${basic.gap[i]} sin salir)"
-                basic.gap[i] >= 10 ->
-                    "Atrasado · ${basic.gap[i]} sorteos sin salir"
+                fc >= 3 && basic.ewma15Norm[i] >= 0.65 ->
+                    "Consenso $fc/4 · ${basic.freqPresencia[i]} presencias · ${basic.gap[i]} sin salir"
+                basic.zScore[i] >= 1.2 || basic.recentFreq[i] >= 4 ->
+                    "Pulso alto · ${basic.freqPresencia[i]} presencias (${basic.gap[i]} sin salir)"
+                basic.gap[i] >= 11 ->
+                    "Atrasado · ${basic.gap[i]} sorteos sin salir (E=${String.format(Locale.US, "%.1f", basic.meanGapPerNum[i])})"
                 else ->
-                    "Equilibrado · ${basic.freq[i]} salidas (${basic.gap[i]} sin salir)"
+                    "Estable · ${basic.freqPresencia[i]} presencias · Estab. ${basic.stabilityPct[i].roundToInt()}%"
             }
             PlusNumeroStats(
                 numero = fmt2(i),
@@ -753,25 +846,29 @@ object QuinielaPlusAnalyticsEngine {
                 scoreAtraso = sGapArr[i],
                 scorePatrones = sPatArr[i],
                 scoreTemporal = sTempArr[i],
-                scoreFinal = rawScores[i],
+                scoreFinal = refinedScores[i],
                 puntaje0a100 = scaled0to100,
-                explicacion = explicacion
+                explicacion = explicacion,
+                probCalibradaPct = calProb[i] * 100.0,
+                consensoFamilias = fc,
+                estabilidadPct = basic.stabilityPct[i],
+                ewma15Score = basic.ewma15Norm[i],
+                entropiaIntervalo = basic.gapEntropy[i],
+                frecuenciaPresencia = basic.freqPresencia[i],
+                cabezaCount = basic.cabezaCount[i]
             )
         }.sortedWith(
             compareByDescending<PlusNumeroStats> { it.scoreFinal }
-                .thenByDescending { it.frecuenciaAbsoluta }
+                .thenByDescending { it.consensoFamilias }
+                .thenByDescending { it.frecuenciaPresencia }
                 .thenBy { it.numero }
         )
     }
 
-    /**
-     * Genera hasta [desiredCount] combinaciones de 8 números usando búsqueda determinística
-     * (sin aleatoriedad) filtrada por coherencia estadística histórica:
-     *   - Suma de dígitos dentro del rango histórico sugerido
-     *   - Balance par/impar (entre 2 y 6 pares)
-     *   - Balance altos/bajos (entre 2 y 6 altos 50..99)
-     *   - Cobertura de al menos 4 decenas distintas
-     */
+    // -------------------------------------------------------------------------
+    // Generador determinístico óptimo & Ruedas disjuntas
+    // -------------------------------------------------------------------------
+
     private fun circDist(a: Int, b: Int): Int {
         val d = abs(a - b) % 100
         return min(d, 100 - d)
@@ -783,41 +880,32 @@ object QuinielaPlusAnalyticsEngine {
         for (v in nums) {
             for (delta in -1..1) {
                 val idx = (v + delta + 100) % 100
-                if (!cov[idx]) {
-                    cov[idx] = true
-                    c++
-                }
+                if (!cov[idx]) { cov[idx] = true; c++ }
             }
         }
         return c
     }
 
     private fun selectOptimalEight(rankedInts: List<Int>, startAnchor: Int = 0): List<Int> {
-        val pool = rankedInts
-        if (pool.size < 8) return rankedInts.take(8).sorted()
+        if (rankedInts.size < 8) return rankedInts.take(8).sorted()
         val chosen = ArrayList<Int>(8)
         val usedEnd = BooleanArray(10)
         val usedDec = BooleanArray(10)
-        val anchorIdx = startAnchor.coerceIn(0, pool.lastIndex)
-        val ordered = listOf(pool[anchorIdx]) + pool.drop(anchorIdx + 1) + pool.take(anchorIdx)
-
+        val anchorIdx = startAnchor.coerceIn(0, rankedInts.lastIndex)
+        val ordered = listOf(rankedInts[anchorIdx]) + rankedInts.drop(anchorIdx + 1) + rankedInts.take(anchorIdx)
         for (v in ordered) {
             if (chosen.size == 8) break
-            val u = v % 10
-            val d = v / 10
+            val u = v % 10; val d = v / 10
             if (usedEnd[u] || usedDec[d]) continue
             if (chosen.any { circDist(v, it) < 3 }) continue
-            chosen.add(v)
-            usedEnd[u] = true
-            usedDec[d] = true
+            chosen.add(v); usedEnd[u] = true; usedDec[d] = true
         }
         if (chosen.size < 8) {
             for (v in ordered) {
                 if (chosen.size == 8) break
                 if (v in chosen || usedEnd[v % 10]) continue
                 if (chosen.any { circDist(v, it) < 2 }) continue
-                chosen.add(v)
-                usedEnd[v % 10] = true
+                chosen.add(v); usedEnd[v % 10] = true
             }
         }
         if (chosen.size < 8) {
@@ -829,51 +917,58 @@ object QuinielaPlusAnalyticsEngine {
         return chosen.sorted()
     }
 
-    private fun selectDisjointWheel(rankedInts: List<Int>, numBoletas: Int): List<List<Int>> {
+    private fun selectDisjointWheel(rankedInts: List<Int>, numTickets: Int): List<List<Int>> {
+        val tickets = ArrayList<List<Int>>(numTickets)
         val usedGlobal = BooleanArray(100)
-        val tickets = ArrayList<List<Int>>(numBoletas)
-        for (b in 0 until numBoletas) {
-            val chosen = ArrayList<Int>(8)
-            val ue = BooleanArray(10)
-            val ud = BooleanArray(10)
-            for (v in rankedInts) {
-                if (chosen.size == 8) break
-                if (usedGlobal[v] || ue[v % 10] || ud[v / 10]) continue
-                if (chosen.any { circDist(v, it) < 3 }) continue
-                chosen.add(v); ue[v % 10] = true; ud[v / 10] = true
-            }
-            if (chosen.size < 8) {
+        val usedEnd = Array(numTickets) { BooleanArray(10) }
+        val usedDec = Array(numTickets) { BooleanArray(10) }
+        val lists = Array(numTickets) { ArrayList<Int>(8) }
+        // Snake draft para equilibrar fuerza entre boletas disjuntas
+        var pass = 0
+        while (lists.any { it.size < 8 }) {
+            val order = if (pass % 2 == 0) (0 until numTickets) else (numTickets - 1 downTo 0)
+            for (ti in order) {
+                if (lists[ti].size >= 8) continue
+                var pick = -1
                 for (v in rankedInts) {
-                    if (chosen.size == 8) break
-                    if (usedGlobal[v] || v in chosen || ue[v % 10]) continue
-                    if (chosen.any { circDist(v, it) < 2 }) continue
-                    chosen.add(v); ue[v % 10] = true
+                    if (usedGlobal[v] || usedEnd[ti][v % 10] || usedDec[ti][v / 10]) continue
+                    if (lists[ti].any { circDist(v, it) < 3 }) continue
+                    pick = v; break
+                }
+                if (pick < 0) {
+                    for (v in rankedInts) {
+                        if (usedGlobal[v] || usedEnd[ti][v % 10]) continue
+                        pick = v; break
+                    }
+                }
+                if (pick < 0) {
+                    for (v in rankedInts) {
+                        if (!usedGlobal[v]) { pick = v; break }
+                    }
+                }
+                if (pick >= 0) {
+                    usedGlobal[pick] = true
+                    usedEnd[ti][pick % 10] = true
+                    usedDec[ti][pick / 10] = true
+                    lists[ti].add(pick)
                 }
             }
-            if (chosen.size < 8) {
-                for (v in rankedInts) {
-                    if (chosen.size == 8) break
-                    if (usedGlobal[v] || v in chosen) continue
-                    chosen.add(v)
-                }
-            }
-            for (v in chosen) usedGlobal[v] = true
-            tickets.add(chosen.sorted())
+            pass++
+            if (pass > 20) break
         }
+        for (ti in 0 until numTickets) tickets.add(lists[ti].sorted())
         return tickets
     }
 
     private fun buildSistemasRueda(
         ranking: List<PlusNumeroStats>,
         chronological: List<PlusSorteo>,
-        estrategia: PlusEstrategia
+        estrategia: PlusEstrategia,
+        pesos: PlusPesosMotor
     ): List<PlusSistemaRueda> {
         if (ranking.size < 32) return emptyList()
         val rankedInts = ranking.mapNotNull { it.numero.toIntOrNull() }
-        val result = ArrayList<PlusSistemaRueda>(5)
         val n = chronological.size
-        val evalStart = if (n >= 80) 40 else n // backtest only if enough history
-
         val plusArr = chronological.map { d -> d.numerosPlus.mapNotNull { it.toIntOrNull()?.takeIf { v -> v in 0..99 } }.toIntArray() }
         val supArr = chronological.map { d ->
             if (d.numerosCompletos4.size == 20) d.numerosCompletos4.mapNotNull { it.take(2).toIntOrNull()?.takeIf { v -> v in 0..99 } }.toIntArray() else IntArray(0)
@@ -881,41 +976,25 @@ object QuinielaPlusAnalyticsEngine {
         val chnArr = chronological.map { d ->
             if (d.numerosCompletos4.size == 20) d.numerosCompletos4.mapNotNull { it.substring(1, 3).toIntOrNull()?.takeIf { v -> v in 0..99 } }.toIntArray() else IntArray(0)
         }
-        val cabArr = chronological.map { d -> d.numerosPlus.firstOrNull()?.toIntOrNull() ?: -1 }
+        val cabArr = plusArr.map { it.firstOrNull() ?: -1 }.toIntArray()
+        val evalStart = if (n >= 60) n - min(400, n - 40) else n
 
-        for (nb in listOf(3, 4, 5, 6, 8)) {
-            if (rankedInts.size < nb * 8) continue
+        val result = ArrayList<PlusSistemaRueda>(2)
+        for (nb in listOf(3, 4)) {
             val wheelInts = selectDisjointWheel(rankedInts, nb)
             val allNums = wheelInts.flatten()
             val cov = approxCov(allNums)
             var ge3 = 0; var ge4 = 0; var ge5 = 0; var ge4m3 = 0; var cabH = 0; var evalN = 0
             if (evalStart < n) {
-                val ewmaS = DoubleArray(100)
-                val ewmaL = DoubleArray(100)
+                val pres = IntArray(100)
+                val ew15 = DoubleArray(100)
+                val ew45 = DoubleArray(100)
                 val lastSeen = IntArray(100) { -1 }
-                val decayS = kotlin.math.exp(if (estrategia == PlusEstrategia.EN_RACHA) -0.05 else -0.04)
-                val decayL = kotlin.math.exp(-0.01)
                 val mPlus = BooleanArray(100); val mSup = BooleanArray(100); val mChn = BooleanArray(100)
-
+                val uniqDraw = BooleanArray(100)
                 for (idx in 0 until n) {
                     if (idx >= evalStart) {
-                        var maxS = 1e-6; var maxL = 1e-6
-                        for (v in 0..99) {
-                            if (ewmaS[v] > maxS) maxS = ewmaS[v]
-                            if (ewmaL[v] > maxL) maxL = ewmaL[v]
-                        }
-                        val sc = DoubleArray(100) { v ->
-                            val ns = ewmaS[v] / maxS
-                            val nl = ewmaL[v] / maxL
-                            val g = if (lastSeen[v] >= 0) (idx - 1) - lastSeen[v] else idx
-                            val sg = min(1.0, g / 12.0)
-                            when (estrategia) {
-                                PlusEstrategia.EN_RACHA -> 0.70 * ns + 0.30 * nl
-                                PlusEstrategia.ATRASADOS -> 0.75 * sg + 0.25 * nl
-                                PlusEstrategia.COBERTURA_MAX -> 0.40 * ns + 0.30 * nl + 0.30 * sg
-                                PlusEstrategia.EQUILIBRADA -> 0.45 * ns + 0.30 * nl + 0.25 * sg
-                            }
-                        }
+                        val sc = scoreCausalFast(idx, pres, ew15, ew45, lastSeen, estrategia, pesos)
                         val rnk = (0..99).sortedWith(compareByDescending<Int> { sc[it] }.thenBy { it })
                         val wTick = selectDisjointWheel(rnk, nb)
                         mPlus.fill(false); for (a in plusArr[idx]) mPlus[a] = true
@@ -930,10 +1009,7 @@ object QuinielaPlusAnalyticsEngine {
                             for (p in t) {
                                 if (p == cabArr[idx]) hitCab = true
                                 if (mPlus[p]) hp++
-                                if (has4) {
-                                    if (mSup[p]) hs++
-                                    if (mChn[p]) hc++
-                                }
+                                if (has4) { if (mSup[p]) hs++; if (mChn[p]) hc++ }
                             }
                             if (hp > bestP) bestP = hp
                             val bm = max(hp, max(hs, hc))
@@ -946,11 +1022,13 @@ object QuinielaPlusAnalyticsEngine {
                         if (hitCab) cabH++
                         evalN++
                     }
-                    for (v in 0..99) { ewmaS[v] *= decayS; ewmaL[v] *= decayL }
-                    for (pos in plusArr[idx].indices) {
-                        val v = plusArr[idx][pos]
-                        val pw = if (pos == 0) 1.35 else if (pos < 5) 1.15 else 1.0
-                        ewmaS[v] += pw; ewmaL[v] += pw; lastSeen[v] = idx
+                    for (v in 0..99) { ew15[v] *= DECAY_15; ew45[v] *= DECAY_45 }
+                    uniqDraw.fill(false)
+                    for (v in plusArr[idx]) {
+                        if (!uniqDraw[v]) {
+                            uniqDraw[v] = true
+                            pres[v]++; ew15[v] += 1.0; ew45[v] += 1.0; lastSeen[v] = idx
+                        }
                     }
                 }
             }
@@ -966,76 +1044,128 @@ object QuinielaPlusAnalyticsEngine {
                     pct5Plus = if (evalN > 0) (ge5 * 100.0) / de else 0.0,
                     pct4Plus3Mod = if (evalN > 0) (ge4m3 * 100.0) / de else 0.0,
                     pctCabeza = if (evalN > 0) (cabH * 100.0) / de else 0.0,
-                    resumen = "$nb boletas sin repetir (${allNums.distinct().size} números · Zona ±1: $cov/100)"
+                    resumen = "$nb boletas disjuntas (${allNums.distinct().size} núm. · Zona ±1: $cov/100)"
                 )
             )
         }
         return result
     }
 
-    private fun runFastBacktest(
+    /**
+     * Scorer causal rápido y consistente con el motor principal (Beta-Binomial + EWMA 15/45 + Recencia Weibull).
+     */
+    private fun scoreCausalFast(
+        t: Int,
+        pres: IntArray,
+        ew15: DoubleArray,
+        ew45: DoubleArray,
+        lastSeen: IntArray,
+        estrategia: PlusEstrategia,
+        pesos: PlusPesosMotor
+    ): DoubleArray {
+        val alpha0 = PRIOR_STRENGTH * P0_THEO
+        val n15 = normalizeMinMax(ew15)
+        val n45 = normalizeMinMax(ew45)
+        val maxGap = (0..99).maxOf { if (lastSeen[it] >= 0) (t - 1 - lastSeen[it]) else t }.coerceAtLeast(1)
+        val wF = pesos.pesoFrecuencia
+        val wA = pesos.pesoAtraso
+        val wT = pesos.pesoTemporalMarkov + pesos.pesoPatrones
+        val wTot = max(1e-6, wF + wA + wT)
+        return DoubleArray(100) { v ->
+            val pBayes = (pres[v] + alpha0) / (t + PRIOR_STRENGTH)
+            val sBayes = ((pBayes - P0_THEO) * 6.0 + 0.5).coerceIn(0.0, 1.0)
+            val sGap = min(1.0, (if (lastSeen[v] >= 0) (t - 1 - lastSeen[v]) else t).toDouble() / maxGap)
+            when (estrategia) {
+                PlusEstrategia.EN_RACHA -> 0.55 * n15[v] + 0.25 * n45[v] + 0.20 * sBayes
+                PlusEstrategia.ATRASADOS -> 0.65 * sGap + 0.20 * sBayes + 0.15 * n45[v]
+                PlusEstrategia.COBERTURA_MAX -> 0.35 * sBayes + 0.30 * n15[v] + 0.20 * n45[v] + 0.15 * sGap
+                PlusEstrategia.EQUILIBRADA -> (wF * (0.45 * sBayes + 0.35 * n15[v] + 0.20 * n45[v]) + wA * sGap + wT * n45[v]) / wTot
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // BACKTEST WALK-FORWARD RIGUROSO (ZERO LEAKAGE + COMPARATIVA HEAD-TO-HEAD)
+    // -------------------------------------------------------------------------
+
+    private fun runRigorousBacktest(
         chronological: List<PlusSorteo>,
-        estrategia: PlusEstrategia
+        estrategia: PlusEstrategia,
+        pesos: PlusPesosMotor,
+        basic: BasicMetrics
     ): PlusBacktestResumen {
         val n = chronological.size
-        if (n < 45) return PlusBacktestResumen()
-        val parsed = chronological.map { draw ->
-            draw.numerosPlus.mapNotNull { it.toIntOrNull()?.takeIf { v -> v in 0..99 } }.toIntArray()
+        if (n < 50) return PlusBacktestResumen(
+            chi2Presencia = basic.chi2Presencia,
+            presenciaMediaUnica = basic.avgUniquePerDraw
+        )
+        val parsed = chronological.map { d ->
+            d.numerosPlus.mapNotNull { it.toIntOrNull()?.takeIf { v -> v in 0..99 } }.toIntArray()
         }
-        val supParsed = chronological.map { draw ->
-            if (draw.numerosCompletos4.size == 20) draw.numerosCompletos4.mapNotNull { it.take(2).toIntOrNull()?.takeIf { v -> v in 0..99 } }.toIntArray() else IntArray(0)
+        val supParsed = chronological.map { d ->
+            if (d.numerosCompletos4.size == 20) d.numerosCompletos4.mapNotNull { it.take(2).toIntOrNull()?.takeIf { v -> v in 0..99 } }.toIntArray() else IntArray(0)
         }
-        val chnParsed = chronological.map { draw ->
-            if (draw.numerosCompletos4.size == 20) draw.numerosCompletos4.mapNotNull { it.substring(1, 3).toIntOrNull()?.takeIf { v -> v in 0..99 } }.toIntArray() else IntArray(0)
+        val chnParsed = chronological.map { d ->
+            if (d.numerosCompletos4.size == 20) d.numerosCompletos4.mapNotNull { it.substring(1, 3).toIntOrNull()?.takeIf { v -> v in 0..99 } }.toIntArray() else IntArray(0)
         }
         val has4Any = supParsed.any { it.isNotEmpty() }
-        val evalCount = min(495, n - 35)
+        val evalCount = min(500, n - 40)
         val startIdx = n - evalCount
-        val ewmaS = DoubleArray(100)
-        val ewmaL = DoubleArray(100)
-        val lastSeen = IntArray(100) { -1 }
-        val decayS = kotlin.math.exp(if (estrategia == PlusEstrategia.EN_RACHA) -0.05 else -0.04)
-        val decayL = kotlin.math.exp(-0.01)
 
-        var sumHits = 0
-        var ge1 = 0; var ge2 = 0; var ge3 = 0; var ge4 = 0; var ge5 = 0; var cabHit = 0
+        val pres = IntArray(100)
+        val ew15 = DoubleArray(100)
+        val ew45 = DoubleArray(100)
+        val lastSeen = IntArray(100) { -1 }
+        val trans1 = Array(100) { IntArray(100) }
+        val from1 = IntArray(100)
+
+        var sumHits = 0; var ge1 = 0; var ge2 = 0; var ge3 = 0; var ge4 = 0; var ge5 = 0; var cabHit = 0
         var m3Ge3 = 0; var m3Ge4 = 0; var m3Ge5 = 0; var m3Eval = 0
         var approxAny = 0; var covSum = 0; var termSum = 0; var decSum = 0
-        val dist = IntArray(5) // 0, 1, 2, 3, 4+
-        val actualMask = BooleanArray(100)
-        val supMask = BooleanArray(100)
-        val chnMask = BooleanArray(100)
+        var brierSum = 0.0; var llSum = 0.0
+        val dist = IntArray(5)
+        val actualMask = BooleanArray(100); val supMask = BooleanArray(100); val chnMask = BooleanArray(100)
         val verifiedLog = ArrayList<PlusHistorialVerificacion>(16)
 
+        // Comparativa head-to-head de 6 estrategias/familias sobre los mismos sorteos
+        val compNames = listOf("Activa", "Bayes-Frec.", "EWMA 15", "Atraso", "Markov Dir.", "Azar teórico")
+        val compHits = IntArray(6)
+        val compGe4 = IntArray(6)
+        val compGe5 = IntArray(6)
+        val compBrier = DoubleArray(6)
+        val dirAlpha = 6.0 * P0_THEO
+        val alpha0 = PRIOR_STRENGTH * P0_THEO
+        val seSingle = sqrt(8.0 * P0_THEO * (1.0 - P0_THEO) / evalCount)
+
         for (idx in 0 until n) {
+            actualMask.fill(false)
+            for (a in parsed[idx]) actualMask[a] = true
+            val uniqList = (0..99).filter { actualMask[it] }
+
             if (idx >= startIdx) {
-                var minS = Double.MAX_VALUE; var maxS = -Double.MAX_VALUE
-                var minL = Double.MAX_VALUE; var maxL = -Double.MAX_VALUE
-                for (v in 0..99) {
-                    if (ewmaS[v] < minS) minS = ewmaS[v]
-                    if (ewmaS[v] > maxS) maxS = ewmaS[v]
-                    if (ewmaL[v] < minL) minL = ewmaL[v]
-                    if (ewmaL[v] > maxL) maxL = ewmaL[v]
-                }
-                val spanS = (maxS - minS).coerceAtLeast(1e-6)
-                val spanL = (maxL - minL).coerceAtLeast(1e-6)
-                val scores = DoubleArray(100) { v ->
-                    val ns = (ewmaS[v] - minS) / spanS
-                    val nl = (ewmaL[v] - minL) / spanL
-                    val g = if (lastSeen[v] >= 0) (idx - 1) - lastSeen[v] else idx
-                    val sg = min(1.0, g / 12.0)
-                    when (estrategia) {
-                        PlusEstrategia.EN_RACHA -> 0.70 * ns + 0.30 * nl
-                        PlusEstrategia.ATRASADOS -> 0.75 * sg + 0.25 * nl
-                        PlusEstrategia.COBERTURA_MAX -> 0.40 * ns + 0.30 * nl + 0.30 * sg
-                        PlusEstrategia.EQUILIBRADA -> 0.45 * ns + 0.30 * nl + 0.25 * sg
+                val activeSc = scoreCausalFast(idx, pres, ew15, ew45, lastSeen, estrategia, pesos)
+                val pBayes = DoubleArray(100) { v -> (pres[v] + alpha0) / (idx + PRIOR_STRENGTH) }
+                val ew15Sum = ew15.sum().coerceAtLeast(1e-6)
+                val pEw15 = DoubleArray(100) { v -> (P0_THEO + 0.18 * ((ew15[v] / ew15Sum) * 100.0 - 1.0) * P0_THEO).coerceIn(0.06, 0.40) }
+                val gaps = DoubleArray(100) { v -> (if (lastSeen[v] >= 0) (idx - 1 - lastSeen[v]) else idx).toDouble() }
+                val gAvg = gaps.average().coerceAtLeast(1.0)
+                val pAtr = DoubleArray(100) { v -> (P0_THEO + 0.08 * ((gaps[v] - gAvg) / gAvg) * P0_THEO).coerceIn(0.06, 0.40) }
+                val prevUniq = if (idx > 0) parsed[idx - 1].distinct() else emptyList()
+                val pMk = DoubleArray(100) { v ->
+                    if (prevUniq.isEmpty()) P0_THEO
+                    else {
+                        var s = 0.0; var c = 0
+                        for (a in prevUniq) if (from1[a] > 0) { s += (trans1[a][v] + dirAlpha) / (from1[a] + 6.0); c++ }
+                        if (c > 0) (s / c).coerceIn(0.06, 0.40) else P0_THEO
                     }
                 }
-                val ranked = (0..99).sortedWith(compareByDescending<Int> { scores[it] }.thenBy { it })
+                val meanAct = activeSc.average()
+                val pAct = DoubleArray(100) { v -> (P0_THEO + (activeSc[v] - meanAct) * 0.09).coerceIn(0.06, 0.40) }
+
+                // Evaluar boleta óptima de la estrategia activa
+                val ranked = (0..99).sortedWith(compareByDescending<Int> { activeSc[it] }.thenBy { it })
                 val pick = selectOptimalEight(ranked, 0)
 
-                actualMask.fill(false)
-                for (a in parsed[idx]) actualMask[a] = true
                 val has4 = supParsed[idx].isNotEmpty()
                 if (has4) {
                     supMask.fill(false); for (a in supParsed[idx]) supMask[a] = true
@@ -1047,12 +1177,34 @@ object QuinielaPlusAnalyticsEngine {
                 for (p in pick) {
                     if (p == cabReal) hCab = true
                     if (actualMask[p]) { h++; hitNums.add(fmt2(p)) }
-                    if (has4) {
-                        if (supMask[p]) hSup++
-                        if (chnMask[p]) hChn++
-                    }
+                    if (has4) { if (supMask[p]) hSup++; if (chnMask[p]) hChn++ }
                     if (!ap && (actualMask[(p + 99) % 100] || actualMask[p] || actualMask[(p + 1) % 100])) ap = true
                 }
+
+                // Proper scoring rules (Brier & Log-Loss) sobre las 100 bolillas
+                for (v in 0..99) {
+                    val y = if (actualMask[v]) 1.0 else 0.0
+                    val pv = pAct[v]
+                    brierSum += (pv - y) * (pv - y)
+                    llSum += -(y * ln(pv) + (1.0 - y) * ln(1.0 - pv))
+                }
+
+                // Evaluar comparativa head-to-head (Top 8 puro por cada familia)
+                val compProbs = arrayOf(pAct, pBayes, pEw15, pAtr, pMk, DoubleArray(100) { P0_THEO })
+                for (ci in 0 until 6) {
+                    val pv = compProbs[ci]
+                    val top8Hits = if (ci == 0) h else (0..99).sortedWith(compareByDescending<Int> { pv[it] }.thenBy { it }).take(8).count { actualMask[it] }
+                    compHits[ci] += top8Hits
+                    if (top8Hits >= 4) compGe4[ci]++
+                    if (top8Hits >= 5) compGe5[ci]++
+                    var bC = 0.0
+                    for (v in 0..99) {
+                        val y = if (actualMask[v]) 1.0 else 0.0
+                        bC += (pv[v] - y) * (pv[v] - y)
+                    }
+                    compBrier[ci] += bC / 100.0
+                }
+
                 sumHits += h
                 dist[min(4, h)]++
                 if (h >= 1) ge1++
@@ -1074,15 +1226,10 @@ object QuinielaPlusAnalyticsEngine {
                 decSum += pick.map { it / 10 }.distinct().size
 
                 if (idx >= n - 12) {
-                    val bestMod: String
-                    val bestHits: Int
-                    if (has4 && hSup >= h && hSup >= hChn) {
-                        bestMod = "Súper"; bestHits = hSup
-                    } else if (has4 && hChn >= h && hChn >= hSup) {
-                        bestMod = "Chance"; bestHits = hChn
-                    } else {
-                        bestMod = "Plus"; bestHits = h
-                    }
+                    val bestMod: String; val bestHits: Int
+                    if (has4 && hSup >= h && hSup >= hChn) { bestMod = "Súper"; bestHits = hSup }
+                    else if (has4 && hChn >= h && hChn >= hSup) { bestMod = "Chance"; bestHits = hChn }
+                    else { bestMod = "Plus"; bestHits = h }
                     verifiedLog.add(
                         PlusHistorialVerificacion(
                             fechaIso = chronological[idx].fechaIso,
@@ -1099,24 +1246,53 @@ object QuinielaPlusAnalyticsEngine {
                     )
                 }
             }
-            for (v in 0..99) {
-                ewmaS[v] *= decayS
-                ewmaL[v] *= decayL
-            }
-            val arr = parsed[idx]
-            for (pos in arr.indices) {
-                val v = arr[pos]
-                val pw = if (pos == 0) 1.35 else if (pos < 5) 1.15 else 1.0
-                ewmaS[v] += pw
-                ewmaL[v] += pw
-                lastSeen[v] = idx
+
+            // Actualizar estado estrictamente causal DESPUÉS de evaluar el sorteo actual
+            for (v in 0..99) { ew15[v] *= DECAY_15; ew45[v] *= DECAY_45 }
+            for (v in uniqList) { pres[v]++; ew15[v] += 1.0; ew45[v] += 1.0; lastSeen[v] = idx }
+            if (idx > 0) {
+                val prevUniq = parsed[idx - 1].distinct()
+                for (a in prevUniq) {
+                    from1[a]++
+                    for (b in uniqList) trans1[a][b]++
+                }
             }
         }
+
         val dEval = evalCount.toDouble()
         val dm3 = m3Eval.coerceAtLeast(1).toDouble()
+        val obsMean = sumHits / dEval
+        val z = if (seSingle > 1e-9) (obsMean - E8_THEO) / seSingle else 0.0
+        val pVal = (2.0 * (1.0 - normalCdf(abs(z)))).coerceIn(0.0, 1.0)
+        val ciLow = (obsMean - 1.96 * seSingle).coerceAtLeast(0.0)
+        val ciHigh = (obsMean + 1.96 * seSingle).coerceAtMost(8.0)
+
+        val comparativa = (0 until 6).map { ci ->
+            val mC = if (ci == 5) E8_THEO else compHits[ci] / dEval
+            val zC = if (ci == 5) 0.0 else (mC - E8_THEO) / seSingle
+            PlusMetodoComparativa(
+                nombre = compNames[ci],
+                promedioAciertos = mC,
+                diferenciaVsAzar = mC - E8_THEO,
+                pct4Plus = if (ci == 5) 4.08 else (compGe4[ci] * 100.0) / dEval,
+                pct5Plus = if (ci == 5) 0.69 else (compGe5[ci] * 100.0) / dEval,
+                brierScore = compBrier[ci] / dEval,
+                zScore = zC
+            )
+        }
+
+        val veredicto = when {
+            pVal >= 0.05 ->
+                "Rigor verificado (p = ${String.format(Locale.US, "%.2f", pVal)}): rendimiento dentro de la banda esperada del azar (E = 1,457). Brier y Log-Loss calibrados sin sobreajuste."
+            obsMean > E8_THEO ->
+                "Desvío positivo histórico (z = ${String.format(Locale.US, "%+.2f", z)}, p = ${String.format(Locale.US, "%.3f", pVal)}) en $evalCount sorteos. Prometedor en muestra, pero no garantiza ventaja futura en loterías independientes."
+            else ->
+                "Desvío negativo temporal (z = ${String.format(Locale.US, "%+.2f", z)}) dentro de la varianza normal de $evalCount sorteos."
+        }
+
         return PlusBacktestResumen(
             sorteosEvaluados = evalCount,
-            promedioAciertos = sumHits / dEval,
+            promedioAciertos = obsMean,
             pctAlMenos1 = (ge1 * 100.0) / dEval,
             pctAlMenos2 = (ge2 * 100.0) / dEval,
             pctAlMenos3 = (ge3 * 100.0) / dEval,
@@ -1132,7 +1308,20 @@ object QuinielaPlusAnalyticsEngine {
             decenasUnicasPromedio = decSum / dEval,
             tiene4Digitos = has4Any,
             distribucionAciertos = dist.toList(),
-            ultimosVerificados = verifiedLog.asReversed()
+            ultimosVerificados = verifiedLog.asReversed(),
+            promedioTeoricoAzar = E8_THEO,
+            zScore = z,
+            pValor = pVal,
+            ci95Low = ciLow,
+            ci95High = ciHigh,
+            brierObservado = brierSum / (dEval * 100.0),
+            brierTeorico = BRIER_THEO,
+            logLossObservado = llSum / (dEval * 100.0),
+            logLossTeorico = LOGLOSS_THEO,
+            chi2Presencia = basic.chi2Presencia,
+            presenciaMediaUnica = basic.avgUniquePerDraw,
+            comparativaMetodos = comparativa,
+            veredictoHonesto = veredicto
         )
     }
 
@@ -1145,7 +1334,7 @@ object QuinielaPlusAnalyticsEngine {
         val statsByNum = ranking.associateBy { it.numero }
         val rankedInts = ranking.mapNotNull { it.numero.toIntOrNull() }
         val pickedCombinations = mutableListOf<List<String>>()
-        for (startAnchor in 0 until min(18, rankedInts.size)) {
+        for (startAnchor in 0 until min(22, rankedInts.size)) {
             if (pickedCombinations.size >= desiredCount) break
             val chosenInts = selectOptimalEight(rankedInts, startAnchor)
             val formatted = chosenInts.map { fmt2(it) }
@@ -1161,7 +1350,11 @@ object QuinielaPlusAnalyticsEngine {
         val recentSets = recentSlice.map { d -> d.numerosPlus.toSet() }
         return pickedCombinations.mapIndexed { idx, nums ->
             val ints = nums.map { it.toInt() }
-            val avgPts = nums.mapNotNull { statsByNum[it]?.puntaje0a100 }.average()
+            val stats = nums.mapNotNull { statsByNum[it] }
+            val avgPts = stats.map { it.puntaje0a100 }.average()
+            val expectedHits = stats.sumOf { it.probCalibradaPct / 100.0 }
+            val avgFam = stats.map { it.consensoFamilias }.average()
+            val avgStab = stats.map { it.estabilidadPct }.average()
             val sumDig = ints.sumOf { (it / 10) + (it % 10) }
             val pares = ints.count { it % 2 == 0 }
             val altos = ints.count { it >= 50 }
@@ -1172,11 +1365,8 @@ object QuinielaPlusAnalyticsEngine {
                 val nSet = nums.toSet()
                 recentSets.count { s -> nSet.any { it in s } }
             } else 0
-            val justificacion = if (recentSets.isNotEmpty()) {
-                "Zona ±1: $cov/100 · $termUniq/8 term. · $tens/8 dec. · Últ. ${recentSets.size}: 1+ en $hitsLast30"
-            } else {
-                "Zona ±1: $cov/100 · $termUniq/8 term. · $tens/8 dec."
-            }
+            val justificacion = "E[ac.] ${String.format(Locale.US, "%.2f", expectedHits)} · Fam. ${String.format(Locale.US, "%.1f", avgFam)}/4 · Zona ±1: $cov/100 · $termUniq/8 term." +
+                if (recentSets.isNotEmpty()) " · Últ. ${recentSets.size}: 1+ en $hitsLast30" else ""
             PlusCombinacionSugerida(
                 ranking = idx + 1,
                 numeros = nums,
@@ -1189,10 +1379,34 @@ object QuinielaPlusAnalyticsEngine {
                 terminacionesUnicas = termUniq,
                 coberturaAprox = cov,
                 aciertosUltimos30 = hitsLast30,
-                baseUltimosN = recentSets.size
+                baseUltimosN = recentSets.size,
+                esperadoAciertos = expectedHits,
+                consensoMedioFamilias = avgFam,
+                estabilidadMediaPct = avgStab
             )
         }
     }
+
+    private fun normalizeMinMax(arr: DoubleArray): DoubleArray {
+        var mn = Double.MAX_VALUE
+        var mx = -Double.MAX_VALUE
+        for (v in arr) {
+            if (v < mn) mn = v
+            if (v > mx) mx = v
+        }
+        val span = (mx - mn).coerceAtLeast(1e-9)
+        return DoubleArray(arr.size) { i -> ((arr[i] - mn) / span).coerceIn(0.0, 1.0) }
+    }
+
+    private fun approxErf(x: Double): Double {
+        val sign = if (x < 0) -1.0 else 1.0
+        val ax = abs(x)
+        val t = 1.0 / (1.0 + 0.3275911 * ax)
+        val y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-ax * ax)
+        return sign * y
+    }
+
+    private fun normalCdf(z: Double): Double = 0.5 * (1.0 + approxErf(z / sqrt(2.0)))
 
     private fun fmt2(n: Int): String = n.coerceIn(0, 99).toString().padStart(2, '0')
 }

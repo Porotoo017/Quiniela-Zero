@@ -351,6 +351,7 @@ object CalendarPerformanceEngine {
                     val v = parseLastTwoDigitsFast(draw.numeros[pos])
                     if (v !in 0..99) continue
                     val pw = if (pos == 0) 1.60 else if (pos < 5) 1.20 else 1.0
+                    presCnt[v]++
                     ewmaS[v] += pw; ewmaL[v] += pw
                     lastSeen[v] = idx
                     if (pos == 0) {
@@ -448,11 +449,14 @@ object CalendarPerformanceEngine {
         var monthDraws = 0
         val rows = ArrayList<PlusCalendarioSorteoRow>()
 
+        val presCnt = IntArray(100)
         val ewmaS = DoubleArray(100)
         val ewmaL = DoubleArray(100)
         val lastSeen = IntArray(100) { -1 }
-        val decayS = exp(if (estrategia == PlusEstrategia.EN_RACHA) -0.05 else -0.04)
-        val decayL = exp(-0.01)
+        val decayS = exp(-kotlin.math.ln(2.0) / 15.0)
+        val decayL = exp(-kotlin.math.ln(2.0) / 45.0)
+        val p0 = 1.0 - Math.pow(0.99, 20.0)
+        val alpha0 = 100.0 * p0
         val mPlus = BooleanArray(100)
         val mSup = BooleanArray(100)
         val mChn = BooleanArray(100)
@@ -479,13 +483,15 @@ object CalendarPerformanceEngine {
                 val sc = DoubleArray(100) { v ->
                     val ns = ewmaS[v] / maxS
                     val nl = ewmaL[v] / maxL
+                    val pB = (presCnt[v] + alpha0) / (idx + 100.0)
+                    val sB = ((pB - p0) * 6.0 + 0.5).coerceIn(0.0, 1.0)
                     val g = if (lastSeen[v] >= 0) (idx - 1) - lastSeen[v] else idx
                     val sg = min(1.0, g / 12.0)
                     when (estrategia) {
-                        PlusEstrategia.EN_RACHA -> 0.70 * ns + 0.30 * nl
-                        PlusEstrategia.ATRASADOS -> 0.75 * sg + 0.25 * nl
-                        PlusEstrategia.COBERTURA_MAX -> 0.40 * ns + 0.30 * nl + 0.30 * sg
-                        PlusEstrategia.EQUILIBRADA -> 0.45 * ns + 0.30 * nl + 0.25 * sg
+                        PlusEstrategia.EN_RACHA -> 0.55 * ns + 0.25 * nl + 0.20 * sB
+                        PlusEstrategia.ATRASADOS -> 0.65 * sg + 0.20 * sB + 0.15 * nl
+                        PlusEstrategia.COBERTURA_MAX -> 0.35 * sB + 0.30 * ns + 0.20 * nl + 0.15 * sg
+                        PlusEstrategia.EQUILIBRADA -> 0.40 * sB + 0.30 * ns + 0.15 * nl + 0.15 * sg
                     }
                 }
                 val rnk = (0..99).sortedWith(compareByDescending<Int> { sc[it] }.thenBy { it })
@@ -555,10 +561,15 @@ object CalendarPerformanceEngine {
 
             // Actualizar estado estrictamente DESPUÉS del sorteo
             for (v in 0..99) { ewmaS[v] *= decayS; ewmaL[v] *= decayL }
-            for (pos in plusInts.indices) {
-                val v = plusInts[pos]
-                val pw = if (pos == 0) 1.35 else if (pos < 5) 1.15 else 1.0
-                ewmaS[v] += pw; ewmaL[v] += pw; lastSeen[v] = idx
+            mPlus.fill(false)
+            for (v in plusInts) {
+                if (!mPlus[v]) {
+                    mPlus[v] = true
+                    presCnt[v]++
+                    ewmaS[v] += 1.0
+                    ewmaL[v] += 1.0
+                    lastSeen[v] = idx
+                }
             }
         }
 

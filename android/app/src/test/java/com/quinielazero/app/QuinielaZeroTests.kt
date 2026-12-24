@@ -1169,6 +1169,47 @@ class QuinielaZeroTests {
         assertTrue(res.premioTexto.contains("5 aciertos"))
     }
 
+    @Test
+    fun plusAnalyticsV142_empiricalBayesCalibrationAndHeadToHeadBacktest() {
+        val startDate = java.time.LocalDate.of(2025, 1, 1)
+        val draws = (0 until 180).map { i ->
+            val d = startDate.plusDays(i.toLong()).toString()
+            val nums4 = sample20((1357 + i * 97) % 8500 + 1000)
+            PlusSorteo(
+                fechaIso = d,
+                numerosPlus = nums4.map { it.takeLast(2) },
+                numerosCompletos4 = nums4
+            )
+        }.reversed()
+        val resA = com.quinielazero.app.core.plus.QuinielaPlusAnalyticsEngine.analyze(
+            allDrawsDesc = draws,
+            estrategia = PlusEstrategia.EQUILIBRADA
+        )
+        val resB = com.quinielazero.app.core.plus.QuinielaPlusAnalyticsEngine.analyze(
+            allDrawsDesc = draws,
+            estrategia = PlusEstrategia.EQUILIBRADA
+        )
+        assertTrue(resA.tieneDatos)
+        assertEquals(100, resA.rankingCandidatos.size)
+        // Determinismo exacto
+        assertEquals(resA.rankingCandidatos.take(8).map { it.numero }, resB.rankingCandidatos.take(8).map { it.numero })
+        // Métricas calibradas finitas y en rango
+        for (s in resA.rankingCandidatos) {
+            assertTrue(s.probCalibradaPct in 5.0..45.0)
+            assertTrue(s.consensoFamilias in 0..4)
+            assertTrue(s.estabilidadPct in 0.0..100.0)
+            assertTrue(s.entropiaIntervalo in 0.0..1.0)
+        }
+        val bt = resA.backtest
+        assertTrue(bt.sorteosEvaluados >= 100)
+        assertTrue(bt.ci95Low <= bt.promedioAciertos && bt.promedioAciertos <= bt.ci95High)
+        assertTrue(bt.pValor in 0.0..1.0)
+        assertTrue(bt.brierObservado.isFinite() && bt.brierObservado in 0.05..0.35)
+        assertTrue(bt.logLossObservado.isFinite() && bt.logLossObservado in 0.2..1.2)
+        assertEquals(6, bt.comparativaMetodos.size)
+        assertTrue(bt.veredictoHonesto.isNotBlank())
+        assertTrue(resA.combinacionesSugeridas.first().esperadoAciertos > 0.5)
+    }
 }
 
 private class FakeSorteoDao : SorteoDao {
