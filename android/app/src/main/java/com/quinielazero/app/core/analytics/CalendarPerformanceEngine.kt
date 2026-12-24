@@ -351,7 +351,6 @@ object CalendarPerformanceEngine {
                     val v = parseLastTwoDigitsFast(draw.numeros[pos])
                     if (v !in 0..99) continue
                     val pw = if (pos == 0) 1.60 else if (pos < 5) 1.20 else 1.0
-                    presCnt[v]++
                     ewmaS[v] += pw; ewmaL[v] += pw
                     lastSeen[v] = idx
                     if (pos == 0) {
