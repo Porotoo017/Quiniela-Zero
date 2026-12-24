@@ -979,8 +979,8 @@ object QuinielaPlusAnalyticsEngine {
         val cabArr = plusArr.map { it.firstOrNull() ?: -1 }.toIntArray()
         val evalStart = if (n >= 60) n - min(400, n - 40) else n
 
-        val result = ArrayList<PlusSistemaRueda>(2)
-        for (nb in listOf(3, 4)) {
+        val result = ArrayList<PlusSistemaRueda>(5)
+        for (nb in listOf(3, 4, 5, 6, 8)) {
             val wheelInts = selectDisjointWheel(rankedInts, nb)
             val allNums = wheelInts.flatten()
             val cov = approxCov(allNums)
