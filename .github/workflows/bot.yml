@@ -37,7 +37,7 @@ jobs:
       - name: Ejecutar pruebas unitarias Python
         run: pytest -q
 
-      - name: Correr scraper y validación cruzada
+      - name: Correr scraper y validación cruzada (Provincia y Ciudad)
         id: run
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
@@ -50,19 +50,43 @@ jobs:
             echo "cambios=0" >> $GITHUB_OUTPUT
           fi
 
+      - name: Sincronizar Córdoba, Santa Fe y Montevideo
+        id: run_otras
+        run: |
+          python sync_other_lotteries.py 2>&1 | tee output_otras.txt
+          if grep -q "OTRAS_CAMBIOS=1" output_otras.txt; then
+            echo "cambios=1" >> $GITHUB_OUTPUT
+          else
+            echo "cambios=0" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Validar integridad de las 5 loterías
+        run: |
+          PYTHONPATH=engine python -c "
+          from quiniela_engine.data.loader import cargar_todas_loterias
+          from quiniela_engine.data.validator import validar_todas
+          reps = validar_todas(cargar_todas_loterias('.'))
+          for k, r in reps.items():
+              print(f'{k}: {r.total_filas} filas ({r.fecha_inicio_ar}..{r.fecha_fin_ar}) valido={r.es_valido} {r.detalle}')
+              assert r.es_valido, f'Validación falló en {k}: {r.detalle}'
+          "
+
       - name: Regenerar reporte estadístico Oracle v13 (backtest 500 sorteos)
-        if: steps.run.outputs.cambios == '1' || github.event_name == 'workflow_dispatch'
+        if: steps.run.outputs.cambios == '1' || steps.run_otras.outputs.cambios == '1' || github.event_name == 'workflow_dispatch'
         run: PYTHONPATH=engine python -m quiniela_engine.reports.exporter
 
-      - name: Commit de DB, CSVs históricos, Snapshot Móvil y Reporte Oracle v13
+      - name: Commit de DB, 5 CSVs históricos, assets Android y Reporte Oracle v13
         run: |
-          git config user.name "quiniela-bot"
-          git config user.email "bot@users.noreply.github.com"
           cp provincia_completo.csv android/app/src/main/assets/provincia_completo.csv
           cp ciudad_completo.csv android/app/src/main/assets/ciudad_completo.csv
-          git add quiniela_pro.db provincia_completo.csv ciudad_completo.csv android/app/src/main/assets/provincia_completo.csv android/app/src/main/assets/ciudad_completo.csv sync_snapshot.json resultados.txt fallos_consecutivos.txt android/app/src/main/assets/oracle_v12_report.json
+          cp cordoba_completo.csv android/app/src/main/assets/cordoba_completo.csv
+          cp santafe_completo.csv android/app/src/main/assets/santafe_completo.csv
+          cp montevideo_completo.csv android/app/src/main/assets/montevideo_completo.csv
+          git config user.name "quiniela-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add quiniela_pro.db provincia_completo.csv ciudad_completo.csv cordoba_completo.csv santafe_completo.csv montevideo_completo.csv android/app/src/main/assets/provincia_completo.csv android/app/src/main/assets/ciudad_completo.csv android/app/src/main/assets/cordoba_completo.csv android/app/src/main/assets/santafe_completo.csv android/app/src/main/assets/montevideo_completo.csv sync_snapshot.json resultados.txt fallos_consecutivos.txt android/app/src/main/assets/oracle_v12_report.json
           if ! git diff --staged --quiet; then
-            git commit -m "data: actualización automática Provincia y Ciudad $(date -u +%Y-%m-%dT%H:%M)"
+            git commit -m "data: actualización automática 5 loterías $(date -u +%Y-%m-%dT%H:%M)"
             git push
           else
             echo "Sin cambios para commitear."
