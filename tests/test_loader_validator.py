@@ -133,3 +133,19 @@ def test_validator_rechaza_pizarra_vacia_ceros():
     res = validar_dataframe(df)
     assert not res.es_valido
     assert res.numeros_invalidos >= 1
+
+
+def test_orden_cronologico_turnos(tmp_path: Path):
+    csv = tmp_path / "desordenado.csv"
+    csv.write_text(
+        "fecha,loteria,turno,n1\n"
+        "2026-12-28,PROVINCIA,NOCTURNA,0004\n"
+        "2026-12-28,PROVINCIA,MATUTINA,0002\n"
+        "2026-12-28,PROVINCIA,VESPERTINA,0003\n"
+        "2026-12-28,PROVINCIA,PRIMERA,0001\n"
+        "2026-12-28,PROVINCIA,PREVIA,0000\n",
+        encoding="utf-8",
+    )
+    df = cargar_csv_loteria(csv, loteria="PROVINCIA")
+    assert list(df["turno"]) == ["PREVIA", "PRIMERA", "MATUTINA", "VESPERTINA", "NOCTURNA"]
+    assert "_turno_orden" not in df.columns

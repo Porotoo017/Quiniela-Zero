@@ -58,7 +58,9 @@ jobs:
         run: |
           git config user.name "quiniela-bot"
           git config user.email "bot@users.noreply.github.com"
-          git add quiniela_pro.db provincia_completo.csv ciudad_completo.csv sync_snapshot.json resultados.txt fallos_consecutivos.txt android/app/src/main/assets/oracle_v12_report.json
+          cp provincia_completo.csv android/app/src/main/assets/provincia_completo.csv
+          cp ciudad_completo.csv android/app/src/main/assets/ciudad_completo.csv
+          git add quiniela_pro.db provincia_completo.csv ciudad_completo.csv android/app/src/main/assets/provincia_completo.csv android/app/src/main/assets/ciudad_completo.csv sync_snapshot.json resultados.txt fallos_consecutivos.txt android/app/src/main/assets/oracle_v12_report.json
           if ! git diff --staged --quiet; then
             git commit -m "data: actualización automática Provincia y Ciudad $(date -u +%Y-%m-%dT%H:%M)"
             git push

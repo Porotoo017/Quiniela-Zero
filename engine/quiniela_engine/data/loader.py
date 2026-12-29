@@ -28,6 +28,16 @@ QUINIELA_PLUS = "QUINIELA PLUS"
 TODAS_LOTERIAS: tuple[str, ...] = tuple(ARCHIVOS_LOTERIA.keys()) + (QUINIELA_PLUS,)
 COLUMNAS_PREMIOS: tuple[str, ...] = tuple(f"n{i}" for i in range(1, 21))
 
+ORDEN_TURNOS: dict[str, int] = {
+    "LA PREVIA": 0,
+    "PREVIA": 0,
+    "PRIMERA": 1,
+    "MATUTINA": 2,
+    "VESPERTINA": 3,
+    "NOCTURNA": 4,
+}
+
+
 _ETIQUETAS_POR_CIFRAS: dict[int, tuple[str, ...]] = {
     2: ("Decena", "Unidad"),
     3: ("Cabeza", "1ª", "2ª"),
@@ -182,7 +192,12 @@ def _limpiar_dataframe_sorteos(df: pd.DataFrame, loteria_forzada: str | None = N
         copia[c] = copia[c].str[-cifras_reales:].str.zfill(cifras_reales)
 
     copia["cabeza"] = copia["n1"]
-    copia = copia.sort_values(["fecha", "turno"], kind="mergesort").reset_index(drop=True)
+    copia["_turno_orden"] = copia["turno"].map(ORDEN_TURNOS).fillna(99).astype(int)
+    copia = (
+        copia.sort_values(["fecha", "_turno_orden", "turno"], kind="mergesort")
+        .drop(columns=["_turno_orden"])
+        .reset_index(drop=True)
+    )
     copia.attrs["loteria"] = nombre_lot
     copia.attrs["cifras_reales"] = cifras_reales
     copia.attrs["posiciones"] = etiquetas_posiciones(cifras_reales)

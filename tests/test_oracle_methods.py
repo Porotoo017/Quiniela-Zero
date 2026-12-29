@@ -47,3 +47,15 @@ def test_metodos_manejan_arrays_cortos():
         if m.name in ("Monte Carlo", "Dispersión"):
             r = m.score_array(vacio)
             assert r == {d: 0.5 for d in range(10)}
+
+
+def test_dispersion_no_es_duplicado_de_frecuencia():
+    from quiniela_engine.oracle.methods.dispersion import DispersionScorer
+    from quiniela_engine.oracle.methods.frequency import FrequencyScorer
+
+    # Dígito 1 aparece en racha agrupada (alta dispersión), dígito 2 espaciado regular (baja dispersión)
+    serie = np.array([1, 1, 1, 1, 2, 0, 3, 2, 4, 5, 2, 6, 7, 2, 8, 9, 2, 0, 3, 4], dtype=np.int64)
+    sc_freq = FrequencyScorer().score_array(serie)
+    sc_disp = DispersionScorer().score_array(serie)
+    assert sc_freq != sc_disp
+    assert sc_disp[2] > sc_disp[1]
