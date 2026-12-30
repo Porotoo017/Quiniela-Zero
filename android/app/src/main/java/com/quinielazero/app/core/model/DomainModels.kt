@@ -271,7 +271,8 @@ data class ConfiguracionApp(
     val topCount: Int = 3,
     val includeCrossJurisdiction: Boolean = true,
     val turnoFiltro: TurnoSorteo? = null,
-    val estrategia: EstrategiaSeleccion = EstrategiaSeleccion.SOLO_CABEZA
+    val estrategia: EstrategiaSeleccion = EstrategiaSeleccion.SOLO_CABEZA,
+    val oraclePoolSize: Int = 3
 )
 
 /**

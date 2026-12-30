@@ -80,6 +80,7 @@ import com.quinielazero.app.v12.ui.components.SimpleBarChart
 import com.quinielazero.app.v12.ui.components.SimpleLineChart
 import com.quinielazero.app.v12.ui.components.StatCard
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Locale
 import java.util.UUID
 
@@ -883,7 +884,7 @@ private fun NotesContent(repo: OracleRepository) {
                         titulo = titulo.ifBlank { "Nota" },
                         cuerpo = cuerpo,
                         etiqueta = etiqueta.ifBlank { "General" },
-                        fechaAr = LocalDate.now().toFechaAr()
+                        fechaAr = LocalDate.now(ZoneId.of("America/Argentina/Buenos_Aires")).toFechaAr()
                     )
                     val upd = listOf(nueva) + notas
                     notas = upd

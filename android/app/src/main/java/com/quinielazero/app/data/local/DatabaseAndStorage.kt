@@ -23,6 +23,7 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.quinielazero.app.core.model.BoletaJugada
 import com.quinielazero.app.core.model.ConfiguracionApp
+import com.quinielazero.app.core.model.EstrategiaSeleccion
 import com.quinielazero.app.core.model.EstadoVerificacion
 import com.quinielazero.app.core.model.FuenteSaludInfo
 import com.quinielazero.app.core.model.Jurisdiccion
@@ -316,9 +317,13 @@ class EncryptedTicketStore(context: Context) {
                 mutedDays = (0 until mutedArr.length()).map { mutedArr.getInt(it) }.toSet(),
                 dailyLimitArs = obj.optDouble("dailyLimitArs", 5000.0),
                 weeklyLimitArs = obj.optDouble("weeklyLimitArs", 20000.0),
-                avoidImmediateRepeat = obj.optBoolean("avoidImmediateRepeat", true),
+                avoidImmediateRepeat = obj.optBoolean("avoidImmediateRepeat", false),
                 topCount = effectiveTop,
-                includeCrossJurisdiction = obj.optBoolean("includeCrossJurisdiction", true)
+                includeCrossJurisdiction = obj.optBoolean("includeCrossJurisdiction", true),
+                turnoFiltro = obj.optString("turnoFiltro", "").takeIf { it.isNotEmpty() }?.let { TurnoSorteo.normalizar(it) },
+                estrategia = EstrategiaSeleccion.entries.firstOrNull { it.name == obj.optString("estrategia", "") }
+                    ?: EstrategiaSeleccion.SOLO_CABEZA,
+                oraclePoolSize = obj.optInt("oraclePoolSize", 3).coerceIn(3, 10)
             )
             if (!migratedTop3) {
                 prefs.edit().putBoolean("migrated_default_top3_v1422", true).apply()
@@ -343,6 +348,9 @@ class EncryptedTicketStore(context: Context) {
             put("avoidImmediateRepeat", cfg.avoidImmediateRepeat)
             put("topCount", cfg.topCount)
             put("includeCrossJurisdiction", cfg.includeCrossJurisdiction)
+            put("turnoFiltro", cfg.turnoFiltro?.dbValue.orEmpty())
+            put("estrategia", cfg.estrategia.name)
+            put("oraclePoolSize", cfg.oraclePoolSize.coerceIn(3, 10))
         }
         prefs.edit().putString("config_json", obj.toString()).apply()
     }

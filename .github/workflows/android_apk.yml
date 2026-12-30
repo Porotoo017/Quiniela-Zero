@@ -72,17 +72,20 @@ jobs:
       - name: Publicar APK en GitHub Release (descarga directa 1 clic)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v14.2.0
-          name: Quiniela-Zero v14.2.0 (APK Android)
+          tag_name: v14.3.0
+          name: Quiniela-Zero v14.3.0 (APK Android)
           body: |
-            Compilación automática verificada de **Quiniela-Zero**.
-            - **v14.2.0 (Rigor Científico Quiniela Plus)**: Target exacto por presencia única (`P(n ∈ 20) = 18,21%`, `E[8] = 1,457`), probabilidad calibrada Beta-Binomial Empirical-Bayes, EWMA multi-escala (`hl=15/45/150`), entropía de Shannon de intervalos, Markov multi-lag (`t-1 + t-2`) con suavizado Dirichlet, consenso de 4 familias independientes, estabilidad multi-ventana (`30/90/240/todo`), alineación total de ruedas disjuntas y calendario con el motor principal, y nuevo panel de calibración walk-forward (`Brier`, `Log-Loss`, `IC 95%`, `z/p`, `χ²` y comparativa real de 6 métodos).
+            Compilación automática verificada de **Quiniela-Zero v14.3.0**.
+            - **v14.3.0 (Auditoría Integral Profunda)**: Persistencia completa de estrategia, turno y tamaño de pool del Oráculo (y `avoidImmediateRepeat` alineado); normalización `[0, 1]` corregida en `Control real` y `Calendario` para coincidir 100% con `Jugada recomendada`; anclaje de fecha real en calendario Plus; notificaciones fieles a tu estrategia; zona horaria oficial de Argentina en Oráculo y Notas; eliminación de `!!` inseguros; etiquetas unificadas a **Adaptativo v13**; y `sync_snapshot.json` preparado para las **5 loterías**.
+            - **v14.2.2**: Top 3 (3 números de 2 cifras) por defecto en `Jugada recomendada`, `Números para salir` y `Oráculo`.
+            - **v14.2.1**: Motores desacoplados, lectura compartida de SQLite (sin tormenta de Room) y `Calendario` siempre visible con errores y botón *Reintentar*.
+            - **v14.2.0 (Rigor Científico Quiniela Plus)**: Target exacto por presencia única (`P(n ∈ 20) = 18,21%`, `E[8] = 1,457`), probabilidad calibrada Beta-Binomial Empirical-Bayes, EWMA multi-escala (`hl=15/45/150`), entropía de Shannon de intervalos, Markov multi-lag (`t-1 + t-2`) con suavizado Dirichlet, consenso de 4 familias independientes y calibración walk-forward.
             - **v14.1.1**: Arranque instantáneo en Inicio — elimina el bloqueo en *Preparando tus números...* priorizando el cálculo principal, optimizando el análisis de calendario (sin regex ni parseo repetido sobre ~39.500 sorteos) y usando `collectLatest` para cancelar cálculos viejos al tocar filtros.
             - Calendario Semana/Mes separado por las 5 loterías (SOLO cabezas acertadas, causal sin fuga) + comparador Semana/Mes de las 3 boletas diarias disjuntas de Quiniela Plus indicando cuál tiene más premios (5+ oficiales, 3 modalidades, 4 aciertos y cabezas).
             - Corrección de cierre al sacar foto en el control de Quiniela Plus y 5 loterías: decodificación escalada en segundo plano (sin OOM), EXIF automático, lectura OCR + código de barras secuencial protegida, estado persistido con rememberSaveable y control completo de las 3 modalidades Plus.
             - Escáner offline de boletas (OCR de texto + código de barras como respaldo) integrado en Mis Boletas (5 loterías, 2D/3D/4D) y Quiniela Plus (8 números).
             - Corrección crítica: bloquea pizarras no jugadas (---- / 0000) y horarios futuros, corrige IDs de LOTBA y limpia automáticamente sorteos inválidos guardados en el teléfono.
             - Oráculo Estadístico unificado (8 métodos + Cruces 5Q + Ensemble + Estadísticas) con actualización en línea automática y backtest causal de 500 sorteos por lotería: 8 métodos de scoring, ensemble configurable, historial causal walk-forward real, pruebas estadísticas (χ², Wilson, Monte Carlo 100k, homogeneidad), seguimiento, notas y metodología.
-            - 39,449 sorteos reales actualizados al 21/12/2026 (respetando cifras reales: 4 AR, 3 Montevideo, 2 Quiniela Plus) + sincronización automática diaria.
+            - 39.571+ sorteos reales actualizados al 29/12/2026 (respetando cifras reales: 4 AR, 3 Montevideo, 2 Quiniela Plus) + sincronización automática diaria.
             - Descargá `Quiniela-Zero.apk`, habilitá "Instalar apps desconocidas" en Android y tocá el archivo para instalar.
           files: Quiniela-Zero.apk

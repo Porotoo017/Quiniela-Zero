@@ -516,7 +516,7 @@ class OracleRepository(private val context: Context) {
                         error("Reporte remoto incompleto")
                     }
                     val actual = cargarReporte()
-                    val elegido = OracleV12CacheLogic.elegirMasReciente(actual, parsed)!!
+                    val elegido = OracleV12CacheLogic.elegirMasReciente(actual, parsed) ?: parsed
                     val huboCambio = (actual == null || elegido === parsed && (
                         parsed.totalSorteosReales != actual.totalSorteosReales ||
                             parsed.generadoUtc != actual.generadoUtc

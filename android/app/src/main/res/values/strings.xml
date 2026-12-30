@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Quiniela-Zero</string>
     <string name="v12_suite_title">Oráculo Estadístico</string>
-    <string name="v12_suite_subtitle">8 métodos, cruces 5Q, ensemble y métricas reales</string>
+    <string name="v12_suite_subtitle">Métodos cruzados, 5 loterías, ensemble y métricas reales</string>
     <string name="v12_oracle_title">Sugerencias del Oráculo</string>
     <string name="v12_oracle_desc">Ranking estadístico basado en análisis histórico y acuerdo entre métodos.</string>
     <string name="v12_oracle_cta_detail">Ver detalle por método</string>
@@ -13,7 +13,7 @@
     <string name="v12_history_desc">Comparación honesta entre coincidencias observadas y el porcentaje esperado por azar.</string>
     <string name="v12_confidence_label">Confianza (acuerdo entre métodos)</string>
     <string name="v12_methodology_title">Metodología</string>
-    <string name="v12_methodology_intro">El oráculo combina 8 métodos de scoring estadístico normalizados en [0, 1]. No formula pronósticos infalibles: ordena sugerencias según el acuerdo histórico relativo entre métodos.</string>
+    <string name="v12_methodology_intro">La suite estadística combina 8 métodos base normalizados en [0, 1] y la vista en vivo suma 17 estrategias y cruces sobre las 5 loterías. No formula pronósticos infalibles: ordena sugerencias según el acuerdo histórico relativo.</string>
     <string name="v12_methodology_confidence">El nivel de confianza (Alta / Media / Baja) se deriva únicamente del porcentaje de métodos que ubican el dígito dentro de su top 3. Es un indicador relativo de consenso, no una probabilidad.</string>
     <string name="v12_methodology_ev">El Valor Esperado (EV) es un concepto estadístico independiente disponible únicamente en la sección Estadísticas. No interviene en scores, rankings ni sugerencias del oráculo.</string>
     <string name="v12_metrics_title">Métricas de calidad</string>

@@ -172,7 +172,7 @@ fun OracleCrossScreen(
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
                             Text(
-                                text = "Entrenando Oráculo Evolutivo v9 sorteo a sorteo...",
+                                text = "Entrenando Oráculo Adaptativo v13 sorteo a sorteo...",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -668,7 +668,7 @@ fun OracleCrossScreen(
                 Text("Elegidos a la vez por 2 o más expertos base (${report.totalSorteosAnalizados} sorteos).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
                 if (report.coincidencias.isEmpty()) {
-                    Text("Hoy los métodos quedaron dispersos; usá Evolutivo v9 arriba.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Hoy los métodos quedaron dispersos; usá Adaptativo v13 arriba.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         report.coincidencias.take(7).forEach { item ->
@@ -799,7 +799,7 @@ fun OracleCrossScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Control en vivo · Últimos 15 sorteos", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Text(
-                            text = "Evolutivo v9 acertó $hits15 de ${report.ultimos15.size} cabezas recientes",
+                            text = "Adaptativo v13 acertó $hits15 de ${report.ultimos15.size} cabezas recientes",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (hits15 > 0) VerifiedGreen else MaterialTheme.colorScheme.onSurfaceVariant
                         )

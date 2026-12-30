@@ -392,6 +392,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
                 InitPayload(cfg, tks, tab, jugs, regs, pes)
             }
             configState.value = payload.cfg
+            oraclePoolSize.value = payload.cfg.oraclePoolSize.coerceIn(3, 10)
             ticketsState.value = payload.tickets
             plusActiveSubTabState.value = payload.tab
             plusJugadasRawState.value = payload.jugadas
@@ -610,7 +611,15 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
             var lastPlusCalKey = ""
             combine(plusHistoryFlow, plusVentanaState, plusPesosState, plusTopCombosState, plusEstrategiaState) { hist, win, pesos, topN, est ->
                 arrayOf<Any>(hist, win, pesos, topN, est)
-            }.conflate().collectLatest { arr ->
+            }.conflate().distinctUntilChangedBy { arr ->
+                @Suppress("UNCHECKED_CAST")
+                val hist = arr[0] as List<PlusSorteo>
+                val win = arr[1] as VentanaPlus
+                val pesos = arr[2] as PlusPesosMotor
+                val topN = arr[3] as Int
+                val est = arr[4] as PlusEstrategia
+                "${hist.size}|${hist.firstOrNull()?.fechaIso ?: ""}|${win.name}|${pesos.hashCode()}|$topN|${est.name}"
+            }.collectLatest { arr ->
                 @Suppress("UNCHECKED_CAST")
                 val hist = arr[0] as List<PlusSorteo>
                 val win = arr[1] as VentanaPlus
@@ -734,7 +743,9 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun selectOraclePoolSize(size: Int) {
-        oraclePoolSize.value = size.coerceIn(3, 10)
+        val safe = size.coerceIn(3, 10)
+        oraclePoolSize.value = safe
+        updateConfig { it.copy(oraclePoolSize = safe) }
     }
 
     fun selectVentana(win: VentanaAnalisis) {

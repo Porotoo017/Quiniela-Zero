@@ -183,14 +183,14 @@ object QuinielaPlusCsvParser {
         val packedCol = headerNorms.indexOfFirst { it in PACKED_NUM_HEADERS }.takeIf { it >= 0 }
 
         // Confident auto-detection if header explicitly matched OR rows follow unambiguous fecha + >=8 numbers
-        val confidentHeader = dateCol != null && (nCols.size >= 8 || packedCol != null)
-        if (confidentHeader) {
+        val resolvedDateCol = dateCol
+        if (resolvedDateCol != null && (nCols.size >= 8 || packedCol != null)) {
             return parseWithMapping(
                 rawText = cleaned,
                 fileName = fileName,
                 delimiter = delimiter,
                 hasHeader = hasHeader,
-                dateCol = dateCol!!,
+                dateCol = resolvedDateCol,
                 numberCols = nCols,
                 packedCol = packedCol
             )

@@ -170,7 +170,7 @@ enum class AppTab(
     val icon: ImageVector
 ) {
     ESTIMACIONES("Inicio", "Quinielas y Plus", "Números para jugar y resultados al día", Icons.Outlined.AutoGraph),
-    ORACULO("Oráculo", "Oráculo Estadístico", "8 métodos, cruces 5Q y ensemble", Icons.Outlined.Explore),
+    ORACULO("Oráculo", "Oráculo Estadístico", "Métodos cruzados, 5 loterías y ensemble", Icons.Outlined.Explore),
     PLUS("Q. Plus", "Quiniela Plus", "Resultados automáticos, jugadas y sugeridos", Icons.Outlined.StarOutline),
     HISTORIAL("Historial", "Historial Oficial", "Extractos de las 5 quinielas", Icons.Outlined.History),
     SIGNIFICADOS("Sueños", "Números y Sueños", "Tabla tradicional del 00 al 99", Icons.Outlined.MenuBook),

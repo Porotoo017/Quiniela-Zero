@@ -232,20 +232,31 @@ class StatisticalEngine(
             for (idx in evalTarget.indices) {
                 val draw = evalTarget[idx]
                 if (idx >= startIdx) {
+                    var maxES = 1e-6; var maxEL = 1e-6; var maxCS = 1e-6; var maxCL = 1e-6
+                    for (v in 0..99) {
+                        if (ewmaS[v] > maxES) maxES = ewmaS[v]
+                        if (ewmaL[v] > maxEL) maxEL = ewmaL[v]
+                        if (cabS[v] > maxCS) maxCS = cabS[v]
+                        if (cabL[v] > maxCL) maxCL = cabL[v]
+                    }
                     val scores = DoubleArray(100) { v ->
                         val g = if (lastSeen[v] >= 0) (idx - 1) - lastSeen[v] else idx
                         val gc = if (lastCab[v] >= 0) (idx - 1) - lastCab[v] else idx
+                        val nES = ewmaS[v] / maxES
+                        val nEL = ewmaL[v] / maxEL
+                        val nCS = cabS[v] / maxCS
+                        val nCL = cabL[v] / maxCL
                         when (estrategia) {
                             EstrategiaSeleccion.SOLO_CABEZA ->
-                                0.50 * cabL[v] + 0.35 * cabS[v] + 0.15 * min(1.0, gc / 100.0)
+                                0.50 * nCL + 0.35 * nCS + 0.15 * min(1.0, gc / 100.0)
                             EstrategiaSeleccion.EN_RACHA ->
-                                0.70 * ewmaS[v] + 0.30 * ewmaL[v]
+                                0.70 * nES + 0.30 * nEL
                             EstrategiaSeleccion.ATRASADOS ->
-                                0.75 * min(1.0, g / 18.0) + 0.25 * ewmaL[v]
+                                0.75 * min(1.0, g / 18.0) + 0.25 * nEL
                             EstrategiaSeleccion.COBERTURA_APROX ->
-                                0.40 * ewmaS[v] + 0.30 * ewmaL[v] + 0.30 * min(1.0, g / 18.0)
+                                0.40 * nES + 0.30 * nEL + 0.30 * min(1.0, g / 18.0)
                             EstrategiaSeleccion.EQUILIBRADO ->
-                                0.45 * ewmaS[v] + 0.30 * ewmaL[v] + 0.25 * min(1.0, g / 18.0)
+                                0.45 * nES + 0.30 * nEL + 0.25 * min(1.0, g / 18.0)
                         }
                     }
                     val ranked = (0..99).sortedWith(compareByDescending<Int> { scores[it] }.thenBy { it })

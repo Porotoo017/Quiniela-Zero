@@ -595,10 +595,10 @@ class DataSourcesManager(
             }
             .groupBy { Triple(it.loteria, it.fechaIso, it.turno) }
 
-        return grouped.map { (key, list) ->
+        return grouped.mapNotNull { (key, list) ->
             val bySource = list.associateBy { it.fuente }
             val byExtract = bySource.values.groupBy { it.numeros.joinToString(",") }
-            val bestEntry = byExtract.maxByOrNull { it.value.size }!!
+            val bestEntry = byExtract.maxByOrNull { it.value.size } ?: return@mapNotNull null
             val distinctExtracts = byExtract.size
             val distinctSources = bestEntry.value.map { it.fuente }.distinct()
 

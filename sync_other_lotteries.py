@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import json
 import logging
 import re
 import time
@@ -285,7 +286,69 @@ def main() -> None:
         hoy=hoy,
     )
 
+    actualizar_snapshot_5_loterias(hoy=hoy, out_path=Path("sync_snapshot.json"))
     print(f"OTRAS_CAMBIOS={1 if total_nuevos > 0 else 0}")
+
+
+def actualizar_snapshot_5_loterias(hoy: dt.date, out_path: Path, dias_recientes: int = 180) -> None:
+    """Actualiza sync_snapshot.json para incluir las 5 loterías (últimos 180 días) sin perder metadatos."""
+    cutoff = (hoy - dt.timedelta(days=dias_recientes)).isoformat()
+    payload = {}
+    if out_path.exists():
+        try:
+            payload = json.loads(out_path.read_text(encoding="utf-8"))
+        except Exception:
+            payload = {}
+
+    csvs = [
+        ("PROVINCIA", Path("provincia_completo.csv")),
+        ("CIUDAD", Path("ciudad_completo.csv")),
+        ("CORDOBA", Path("cordoba_completo.csv")),
+        ("SANTA FE", Path("santafe_completo.csv")),
+        ("MONTEVIDEO", Path("montevideo_completo.csv")),
+    ]
+    totales = dict(payload.get("totales_historicos") or {})
+    existing_by_key: dict[tuple[str, str, str], dict] = {}
+    for item in payload.get("sorteos_recientes") or []:
+        k = (str(item.get("loteria", "")).upper(), str(item.get("fecha", "")), str(item.get("turno", "")).upper())
+        existing_by_key[k] = item
+
+    recientes: list[dict] = []
+    for lot_label, path in csvs:
+        if not path.exists():
+            continue
+        filas = cargar_csv_existente(path)
+        totales[lot_label] = len(filas)
+        for (fecha_iso, lot, turno), nums in filas.items():
+            if fecha_iso < cutoff:
+                continue
+            k = (lot.upper(), fecha_iso, turno.upper())
+            prev = existing_by_key.get(k)
+            if prev:
+                recientes.append(prev)
+            else:
+                fuente = "quinielamontevideo.com" if lot.upper() == "MONTEVIDEO" else (
+                    "soytimbero.com" if lot.upper() in ("CORDOBA", "SANTA FE") else "csv-historico"
+                )
+                recientes.append({
+                    "loteria": lot,
+                    "fecha": fecha_iso,
+                    "turno": turno,
+                    "numeros": nums,
+                    "estado": "HISTORIAL",
+                    "fuente_primaria": fuente,
+                    "fuente_secundaria": "",
+                    "nro_sorteo": "",
+                })
+
+    turno_ord = {"PREVIA": 0, "LA PREVIA": 0, "PRIMERA": 1, "MATUTINA": 2, "VESPERTINA": 3, "NOCTURNA": 4}
+    recientes.sort(key=lambda x: (x["fecha"], turno_ord.get(str(x["turno"]).upper(), 9), x["loteria"]), reverse=True)
+    payload["schema_version"] = payload.get("schema_version", 1)
+    payload["generated_at_art"] = dt.datetime.now(ART_TZ).isoformat()
+    payload["totales_historicos"] = totales
+    payload["sorteos_recientes"] = recientes
+    out_path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    logging.info("sync_snapshot.json actualizado con las 5 loterías (%d sorteos recientes)", len(recientes))
 
 
 if __name__ == "__main__":

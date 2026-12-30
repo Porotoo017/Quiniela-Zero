@@ -241,11 +241,11 @@ class NotificationAlarmReceiver : BroadcastReceiver() {
                 val syncMgr = DataSourcesManager(db.sorteoDao(), db.fuenteSaludDao(), calendar)
                 runCatching { syncMgr.syncAllSources(includeDirectScrape = true) }
 
+                val draws = db.sorteoDao().getAllOnce().mapNotNull { it.toDomain() }
                 val plusBootstrap = QuinielaPlusBootstrap(context, db, QuinielaPlusPrefsStore(context))
                 runCatching {
                     plusBootstrap.ensureInitialized()
-                    val syncedDraws = db.sorteoDao().getAllOnce().mapNotNull { it.toDomain() }
-                    plusBootstrap.syncFromNocturnaProvincia(syncedDraws)
+                    plusBootstrap.syncFromNocturnaProvincia(draws)
                 }
 
                 // Si es alarma silenciosa post-sorteo, solo auto-guarda Provincia, Ciudad y Quiniela Plus en Room
@@ -257,7 +257,6 @@ class NotificationAlarmReceiver : BroadcastReceiver() {
                     return@launch
                 }
 
-                val draws = db.sorteoDao().getAllOnce().mapNotNull { it.toDomain() }
                 calendar.calibrateFromHistory(draws)
                 val engine = StatisticalEngine(calendar)
 
@@ -268,7 +267,9 @@ class NotificationAlarmReceiver : BroadcastReceiver() {
                     topCount = config.topCount,
                     avoidImmediateRepeat = config.avoidImmediateRepeat,
                     includeCrossJurisdiction = config.includeCrossJurisdiction,
-                    referenceDate = today
+                    referenceDate = today,
+                    turnoFiltro = config.turnoFiltro,
+                    estrategia = config.estrategia
                 )
                 val ciuRes = engine.analyze(
                     allDraws = draws,
@@ -277,7 +278,9 @@ class NotificationAlarmReceiver : BroadcastReceiver() {
                     topCount = config.topCount,
                     avoidImmediateRepeat = config.avoidImmediateRepeat,
                     includeCrossJurisdiction = config.includeCrossJurisdiction,
-                    referenceDate = today
+                    referenceDate = today,
+                    turnoFiltro = config.turnoFiltro,
+                    estrategia = config.estrategia
                 )
 
                 val (title, body) = if (kind == NotificationScheduler.KIND_MORNING) {

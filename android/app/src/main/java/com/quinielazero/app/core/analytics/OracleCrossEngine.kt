@@ -5,6 +5,7 @@ import com.quinielazero.app.core.model.QuinielaMeanings
 import com.quinielazero.app.core.model.SorteoDomain
 import com.quinielazero.app.core.model.sorteosPorSemana
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Locale
 import java.time.temporal.WeekFields
 import kotlin.math.abs
@@ -19,9 +20,9 @@ enum class OracleMetodo(
 ) {
     EVOLUTIVO_V9(
         "EVOLUTIVO_V9",
-        "Oráculo Calibrado v11",
-        "Evolutivo v9",
-        "Núcleo Fixed-Share Hedge (5 n°) + expansión Online Softmax SGD (6..10 n°), auto-actualizable en cada sorteo"
+        "Oráculo Adaptativo v13",
+        "Adaptativo v13",
+        "Cruce 5Q + pulso EW25 + Fixed-Share Hedge + Softmax SGD online, auto-actualizable en cada sorteo"
     ),
     FIXED_SHARE(
         "FIXED_SHARE",
@@ -1215,7 +1216,7 @@ object OracleCrossEngine {
     fun analyze(
         allDraws: List<SorteoDomain>,
         jurisdiccion: Jurisdiccion,
-        today: LocalDate = LocalDate.now(),
+        today: LocalDate = LocalDate.now(ZoneId.of("America/Argentina/Buenos_Aires")),
         poolSize: Int = 5,
         preDrawSummary: OraclePreDrawSummary = OraclePreDrawSummary()
     ): OracleReport? {
