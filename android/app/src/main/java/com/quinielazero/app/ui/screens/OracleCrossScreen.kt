@@ -232,6 +232,44 @@ fun OracleCrossScreen(
                     }
                 }
 
+                if (report.poolSize != 3 && report.trioPrecision.size == 3) {
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "Trío fino (3 n°) · ${report.jurisdiccion.label}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    report.trioPrecision.forEach { n -> GoldNumberPill(number = n, size = 34.dp) }
+                                }
+                                if (report.trioPuro.size == 3 && report.trioPuro != report.trioPrecision) {
+                                    Text(
+                                        text = "Puro Top-3: ${report.trioPuro.joinToString(" - ")}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            TextButton(onClick = { copyText("Trío ${report.jurisdiccion.label}", report.trioPrecision.joinToString(" - ")) }) {
+                                Text("Copiar 3 n°", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+
                 Spacer(Modifier.height(12.dp))
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -263,6 +301,106 @@ fun OracleCrossScreen(
                         Spacer(Modifier.width(6.dp))
                         Text("Llevar a Plus", maxLines = 1)
                     }
+                }
+            }
+        }
+
+        // 1a. Afirmación multi-lotería en las 5 quinielas (Trío afinado 3/3)
+        report.afirmacion5Loterias?.let { af ->
+            item {
+                GlassCard(highlightBorder = true) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Afirmación en las ${af.loteriasActivas} loterías",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = af.criterioResumen,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = { copyText("Trío 5Q", af.trioAfirmado.joinToString(" - ")) }) {
+                            Text("Copiar 3 n°", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        af.trioAfirmado.forEach { n -> GoldNumberPill(number = n, size = 48.dp) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (af.trioPuroTop3.size == 3 && af.trioPuroTop3 != af.trioAfirmado) {
+                        Text(
+                            text = "Top-3 puro (sin filtro 3/3): ${af.trioPuroTop3.joinToString(" - ")} · Top-5: ${af.top5Afirmados.joinToString(" - ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            text = "Top-5 afirmados 5Q: ${af.top5Afirmados.joinToString(" - ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (af.detallePorNumero.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            af.detallePorNumero.take(5).forEach { it5 ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        GoldNumberPill(number = it5.numero, size = 30.dp)
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = it5.loterias.joinToString(" · "),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1
+                                            )
+                                            if (it5.significado.isNotBlank()) {
+                                                Text(
+                                                    text = it5.significado,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = it5.fuerzaEtiqueta,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (it5.votosLoterias >= 3) VerifiedGreen else MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = af.notaHonesta,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                    )
                 }
             }
         }
@@ -321,10 +459,14 @@ fun OracleCrossScreen(
                                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
                                             color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                         )
+                                        val metaRight = buildString {
+                                            append(qp.ultimoTurnoLabel)
+                                            if (qp.afirmadosCount > 0) append(" · ${qp.afirmadosCount} afirm.")
+                                        }
                                         Text(
-                                            text = qp.ultimoTurnoLabel,
+                                            text = metaRight,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = if (qp.afirmadosCount >= 2) VerifiedGreen else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     FlowRow(
@@ -334,6 +476,13 @@ fun OracleCrossScreen(
                                         qp.numeros.forEach { num ->
                                             GoldNumberPill(number = num, size = 34.dp)
                                         }
+                                    }
+                                    if (report.poolSize != 3 && qp.trioSugerido.size == 3) {
+                                        Text(
+                                            text = "Trío 3 n°: ${qp.trioSugerido.joinToString(" - ")}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
                                     }
                                 }
                             }

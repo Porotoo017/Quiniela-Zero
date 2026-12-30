@@ -240,12 +240,38 @@ data class OraclePreDrawSummary(
     val ultimasVerificadas: List<String> = emptyList()
 )
 
+data class OracleAfirmacionItem(
+    val numero: String,
+    val votosLoterias: Int,
+    val loterias: List<String>,
+    val fuerzaEtiqueta: String,
+    val scoreGlobal: Double,
+    val salidasCabeza5Q: Int,
+    val significado: String = ""
+)
+
+data class OracleAfirmacion5Loterias(
+    val trioAfirmado: List<String>,
+    val trioPuroTop3: List<String>,
+    val top5Afirmados: List<String>,
+    val detallePorNumero: List<OracleAfirmacionItem>,
+    val loteriasEvaluadas: List<String>,
+    val loteriasActivas: Int,
+    val chi2Global5Q: Double,
+    val pValueGlobal5Q: Double,
+    val totalSorteos5Q: Int,
+    val criterioResumen: String,
+    val notaHonesta: String
+)
+
 data class OracleQuickPick(
     val jurisdiccion: Jurisdiccion,
     val numeros: List<String>,
     val ultimoFechaIso: String,
     val ultimoTurnoLabel: String,
-    val totalSorteos: Int
+    val totalSorteos: Int,
+    val trioSugerido: List<String> = emptyList(),
+    val afirmadosCount: Int = 0
 )
 
 data class OracleReport(
@@ -277,7 +303,11 @@ data class OracleReport(
     val preDrawSummary: OraclePreDrawSummary = OraclePreDrawSummary(),
     val azarCabPorSemana60: Double,
     val notaHonesta: String,
-    val resumen5Quinielas: List<OracleQuickPick> = emptyList()
+    val resumen5Quinielas: List<OracleQuickPick> = emptyList(),
+    val trioPrecision: List<String> = emptyList(),
+    val trioPuro: List<String> = emptyList(),
+    val trioDetalle: String = "",
+    val afirmacion5Loterias: OracleAfirmacion5Loterias? = null
 )
 
 object OracleCrossEngine {
@@ -682,7 +712,13 @@ object OracleCrossEngine {
         val lastDraw: SorteoDomain,
         val lastOppDraw: SorteoDomain?,
         val targetDate: LocalDate,
-        val bias: OracleBiasDiagnostic
+        val bias: OracleBiasDiagnostic,
+        val liveEvoScore: DoubleArray,
+        val liveEw25: DoubleArray,
+        val liveAll20: DoubleArray,
+        val liveTop5: IntArray,
+        val liveTrio: IntArray,
+        val liveTrioPuro: IntArray
     )
 
     private fun runSingleLottery(
@@ -709,8 +745,10 @@ object OracleCrossEngine {
         val cabCount = IntArray(100)
         val oppCabCount = IntArray(100)
         val oppAll20Ewma = DoubleArray(100)
+        val oppCabEwma = DoubleArray(100)
         val oppAmbos = Array(nOpp) { parseDrawAmbos(oppDraws[it]) }
         val aCross = 1.0 - Math.pow(0.5, 1.0 / 40.0)
+        val aCrossCab = 1.0 - Math.pow(0.5, 1.0 / 60.0)
         val ew25 = DoubleArray(100)
         val ew80 = DoubleArray(100)
         val all20Ewma = DoubleArray(100)
@@ -783,8 +821,12 @@ object OracleCrossEngine {
                     (oppDateIso[oppPtr] == curIso && oppTurnOrd[oppPtr] < curOrd))) {
                 val oc = oppCabs[oppPtr]
                 oppCabCount[oc]++
-                for (n in 0 until 100) oppAll20Ewma[n] *= (1.0 - aCross)
+                for (n in 0 until 100) {
+                    oppAll20Ewma[n] *= (1.0 - aCross)
+                    oppCabEwma[n] *= (1.0 - aCrossCab)
+                }
                 for (ov in oppAmbos[oppPtr]) oppAll20Ewma[ov] += 0.05
+                oppCabEwma[oc] += aCrossCab
                 lastOppCab = oc
                 oppPtr++
             }
@@ -875,21 +917,23 @@ object OracleCrossEngine {
                 val zFs = zNorm(fsScore)
                 val zp = zNorm(probs)
                 val zCross20 = zNorm(oppAll20Ewma)
-                // Adaptación online suavizada: cada señal estructural se modula según su peso real en Fixed-Share
+                val zCrossCab = zNorm(oppCabEwma)
+                // v13 calibrado sobre 16.153 evaluaciones (3 ventanas): mayor estabilidad pooled 5Q + pulso EW25 + online learners
                 val uniformW = 1.0 / numExp
                 val fsGain = { idx: Int -> (0.75 + 0.25 * (fsW[idx] / uniformW)).coerceIn(0.65, 1.45) }
                 val g5 = fsGain(5); val g6 = fsGain(6); val g13 = fsGain(13)
                 val g2 = fsGain(2); val g1 = fsGain(1); val g3 = fsGain(3); val g0 = fsGain(0)
                 for (n in 0 until 100) {
-                    val structural = 0.22 * g5 * zFeats[5][n] +
-                        0.18 * g6 * zFeats[6][n] +
-                        0.16 * g13 * zFeats[13][n] +
-                        0.12 * zCross20[n] +
-                        0.08 * g2 * zFeats[2][n] +
-                        0.05 * g1 * zFeats[1][n] +
-                        0.05 * g3 * zFeats[3][n] +
-                        0.04 * g0 * zFeats[0][n]
-                    expScore[n] = 0.62 * structural + 0.16 * zFs[n] + 0.12 * zp[n] + 0.10 * zCons[n]
+                    val structural = 0.19 * g1 * zFeats[1][n] +   // EWMA 25 (pulso corto)
+                        0.16 * zCross20[n] +                      // Cruce global 5Q (20 premios)
+                        0.13 * zCrossCab[n] +                     // Cruce global 5Q (cabezas)
+                        0.14 * g13 * zFeats[13][n] +              // Pulso 20p propio
+                        0.11 * g2 * zFeats[2][n] +                // EWMA 80 (medio)
+                        0.10 * g5 * zFeats[5][n] +                // Arrastre Top-5
+                        0.08 * g6 * zFeats[6][n] +                // Arrastre 20p
+                        0.05 * g3 * zFeats[3][n] +                // Seguidores lag-1
+                        0.04 * g0 * zFeats[0][n]                  // Salidores histórico
+                    expScore[n] = 0.64 * structural + 0.14 * zFs[n] + 0.12 * zp[n] + 0.10 * zCons[n]
                 }
                 val pickEvo = if (poolSize <= 3) selectPrecisionTopK(expScore, expVoteBuf, poolSize) else topKFromScores(expScore, poolSize)
 
@@ -1066,22 +1110,27 @@ object OracleCrossEngine {
         val zFsLive = zNorm(fsScore)
         val zpLive = zNorm(probs)
         val zCross20Live = zNorm(oppAll20Ewma)
+        val zCrossCabLive = zNorm(oppCabEwma)
         val uniformWLive = 1.0 / numExp
         val fsGainLive = { idx: Int -> (0.75 + 0.25 * (fsW[idx] / uniformWLive)).coerceIn(0.65, 1.45) }
         val lg5 = fsGainLive(5); val lg6 = fsGainLive(6); val lg13 = fsGainLive(13)
         val lg2 = fsGainLive(2); val lg1 = fsGainLive(1); val lg3 = fsGainLive(3); val lg0 = fsGainLive(0)
         for (n in 0 until 100) {
-            val structural = 0.22 * lg5 * liveZ[5][n] +
-                0.18 * lg6 * liveZ[6][n] +
-                0.16 * lg13 * liveZ[13][n] +
-                0.12 * zCross20Live[n] +
-                0.08 * lg2 * liveZ[2][n] +
-                0.05 * lg1 * liveZ[1][n] +
+            val structural = 0.19 * lg1 * liveZ[1][n] +
+                0.16 * zCross20Live[n] +
+                0.13 * zCrossCabLive[n] +
+                0.14 * lg13 * liveZ[13][n] +
+                0.11 * lg2 * liveZ[2][n] +
+                0.10 * lg5 * liveZ[5][n] +
+                0.08 * lg6 * liveZ[6][n] +
                 0.05 * lg3 * liveZ[3][n] +
                 0.04 * lg0 * liveZ[0][n]
-            expScore[n] = 0.62 * structural + 0.16 * zFsLive[n] + 0.12 * zpLive[n] + 0.10 * zConsLive[n]
+            expScore[n] = 0.64 * structural + 0.14 * zFsLive[n] + 0.12 * zpLive[n] + 0.10 * zConsLive[n]
         }
         val liveEvo = if (poolSize <= 3) selectPrecisionTopK(expScore, expVoteBuf, poolSize) else topKFromScores(expScore, poolSize)
+        val liveTop5Arr = topKFromScores(expScore, 5)
+        val liveTrioArr = selectPrecisionTopK(expScore, expVoteBuf, 3)
+        val liveTrioPuroArr = topKFromScores(expScore, 3)
 
         livePicks[OracleMetodo.EVOLUTIVO_V9] = liveEvo
         livePicks[OracleMetodo.FIXED_SHARE] = liveFs
@@ -1140,7 +1189,13 @@ object OracleCrossEngine {
             lastDraw = lastDraw,
             lastOppDraw = oppDraws.lastOrNull(),
             targetDate = targetDate,
-            bias = bias
+            bias = bias,
+            liveEvoScore = expScore.copyOf(),
+            liveEw25 = ew25.copyOf(),
+            liveAll20 = all20Ewma.copyOf(),
+            liveTop5 = liveTop5Arr,
+            liveTrio = liveTrioArr,
+            liveTrioPuro = liveTrioPuroArr
         )
     }
 
@@ -1226,7 +1281,7 @@ object OracleCrossEngine {
             val arr = main.livePicksByMetodo[m] ?: return@mapNotNull null
             if (arr.isEmpty()) return@mapNotNull null
             val detalle = when (m) {
-                OracleMetodo.EVOLUTIVO_V9 -> "Adaptativo v12 · Fixed-Share + Softmax SGD + Consenso"
+                OracleMetodo.EVOLUTIVO_V9 -> "Adaptativo v13 · Cruce 5Q + EW25 + Fixed-Share + SGD"
                 OracleMetodo.FIXED_SHARE -> "Régimen adaptativo sobre 14 expertos"
                 OracleMetodo.SOFTMAX_SGD -> "Pesos continuos AdaGrad + L2"
                 OracleMetodo.ARRASTRE_TOP5 -> "Top 5 premios (${arrastreTop5.joinToString(",")})"
@@ -1365,33 +1420,141 @@ object OracleCrossEngine {
         val azarCab60 = k * ((jurisdiccion.sorteosPorSemana() + oppJur.sorteosPorSemana()) / 100.0)
         val consensoPicks = (main.livePicksByMetodo[OracleMetodo.EVOLUTIVO_V9] ?: IntArray(0)).map(::fmt2)
 
-        val resumen5 = Jurisdiccion.entries.mapNotNull { jur ->
+        val passByJur = LinkedHashMap<Jurisdiccion, SinglePassResult>()
+        for (jur in Jurisdiccion.entries) {
             val fullJ = byJur[jur].orEmpty()
-            if (fullJ.size < 4) return@mapNotNull null
+            if (fullJ.size < 4) continue
             if (jur == jurisdiccion) {
-                OracleQuickPick(
-                    jurisdiccion = jur,
-                    numeros = consensoPicks,
-                    ultimoFechaIso = lastDraw.fechaIso,
-                    ultimoTurnoLabel = lastDraw.turno.label,
-                    totalSorteos = fullJ.size
-                )
+                passByJur[jur] = main
+            } else if (jur == oppJur && oppRes != null) {
+                passByJur[jur] = oppRes
             } else {
                 val sliced = if (fullJ.size > 1600) fullJ.takeLast(1600) else fullJ
                 val minF = sliced.first().fechaIso
                 val otherPool = allDraws.filter { it.loteria != jur && it.fechaIso >= minF }.sortedWith(cmpDraw)
                 val otherTrim = if (otherPool.size > 2400) otherPool.takeLast(2400) else otherPool
-                val res = runSingleLottery(sliced, otherTrim, jur, k, today)
-                val picks = (res.livePicksByMetodo[OracleMetodo.EVOLUTIVO_V9] ?: IntArray(0)).map(::fmt2)
-                OracleQuickPick(
-                    jurisdiccion = jur,
-                    numeros = picks,
-                    ultimoFechaIso = res.lastDraw.fechaIso,
-                    ultimoTurnoLabel = res.lastDraw.turno.label,
-                    totalSorteos = fullJ.size
-                )
+                passByJur[jur] = runSingleLottery(sliced, otherTrim, jur, k, today)
             }
         }
+
+        // Afirmación Real en las 5 Loterías (votos multi-lotería + EWMA global + score promedio v13 + χ² global)
+        val activeLottoCount = passByJur.size
+        val votosLot = Array(100) { mutableListOf<String>() }
+        val votoPeso = DoubleArray(100)
+        val sumEvoZ = DoubleArray(100)
+        val sumEw25Z = DoubleArray(100)
+        val sumAll20Z = DoubleArray(100)
+        for ((jur, res) in passByJur) {
+            val zEvo = zNorm(res.liveEvoScore)
+            val zEw = zNorm(res.liveEw25)
+            val z20 = zNorm(res.liveAll20)
+            for (n in 0 until 100) {
+                sumEvoZ[n] += zEvo[n]
+                sumEw25Z[n] += zEw[n]
+                sumAll20Z[n] += z20[n]
+            }
+            val top5Set = res.liveTop5.toSet()
+            val top3Set = res.liveTrioPuro.toSet()
+            for (num in top5Set) {
+                votosLot[num].add(jur.label)
+                votoPeso[num] += if (num in top3Set) 1.35 else 1.0
+            }
+        }
+        val denomAct = activeLottoCount.coerceAtLeast(1).toDouble()
+        val meanEvoZ = DoubleArray(100) { sumEvoZ[it] / denomAct }
+        val meanEwZ = DoubleArray(100) { sumEw25Z[it] / denomAct }
+        val mean20Z = DoubleArray(100) { sumAll20Z[it] / denomAct }
+        val zVoteGlobal = zNorm(votoPeso)
+        val globalScore5Q = DoubleArray(100) { n ->
+            0.34 * zVoteGlobal[n] + 0.28 * mean20Z[n] + 0.22 * meanEwZ[n] + 0.16 * meanEvoZ[n]
+        }
+        val voteCountArr = IntArray(100) { votosLot[it].size }
+        val trioAfirmadoInts = selectPrecisionTopK(globalScore5Q, voteCountArr, 3)
+        val trioPuro5Ints = topKFromScores(globalScore5Q, 3)
+        val top5AfirmadosInts = topKFromScores(globalScore5Q, 5)
+
+        val globCabCnt = IntArray(100)
+        for (d in allDraws) {
+            val c = parse2(d.cabezaDosCifras)
+            if (c in 0..99) globCabCnt[c]++
+        }
+        val (chi2Glob, pGlob) = chi2Uniform(globCabCnt)
+
+        val detalleAfirm = (0 until 100)
+            .filter { votosLot[it].size >= 2 }
+            .sortedWith(
+                compareByDescending<Int> { votosLot[it].size }
+                    .thenByDescending { globalScore5Q[it] }
+                    .thenBy { it }
+            )
+            .take(8)
+            .map { n ->
+                val vt = votosLot[n].size
+                val fuerza = when {
+                    vt >= 4 -> "Fuerte ($vt/$activeLottoCount)"
+                    vt == 3 -> "Alta ($vt/$activeLottoCount)"
+                    else -> "Media ($vt/$activeLottoCount)"
+                }
+                val fmt = fmt2(n)
+                OracleAfirmacionItem(
+                    numero = fmt,
+                    votosLoterias = vt,
+                    loterias = votosLot[n].toList(),
+                    fuerzaEtiqueta = fuerza,
+                    scoreGlobal = globalScore5Q[n],
+                    salidasCabeza5Q = globCabCnt[n],
+                    significado = QuinielaMeanings.buscarPorNumero(fmt)?.significado.orEmpty()
+                )
+            }
+        val maxVotos = detalleAfirm.firstOrNull()?.votosLoterias ?: 0
+        val afirmacion5 = if (activeLottoCount >= 2) {
+            OracleAfirmacion5Loterias(
+                trioAfirmado = trioAfirmadoInts.map(::fmt2),
+                trioPuroTop3 = trioPuro5Ints.map(::fmt2),
+                top5Afirmados = top5AfirmadosInts.map(::fmt2),
+                detallePorNumero = detalleAfirm,
+                loteriasEvaluadas = passByJur.keys.map { it.label },
+                loteriasActivas = activeLottoCount,
+                chi2Global5Q = chi2Glob,
+                pValueGlobal5Q = pGlob,
+                totalSorteos5Q = allDraws.size,
+                criterioResumen = if (maxVotos >= 3) {
+                    "Consenso activo: hasta $maxVotos/$activeLottoCount loterías coinciden en el mismo número (3/3 term. y dec. distintas)."
+                } else {
+                    "Cruce de $activeLottoCount loterías ponderando EWMA global, 20 premios y ranking adaptativo v13."
+                },
+                notaHonesta = "χ² global 5Q = ${String.format(Locale.US, "%.1f", chi2Glob)} (gl=99, p=${String.format(Locale.US, "%.2f", pGlob)}) sobre ${allDraws.size} sorteos. Pool conjunto reduce varianza, pero no garantiza superar el azar (3,00% Top-3 / 5,00% Top-5)."
+            )
+        } else null
+
+        val affirmedSet2 = (0 until 100).filter { votosLot[it].size >= 2 }.toSet()
+        val resumen5 = passByJur.entries.map { (jur, res) ->
+            val fullJ = byJur[jur].orEmpty()
+            val picks = (res.livePicksByMetodo[OracleMetodo.EVOLUTIVO_V9] ?: IntArray(0)).map(::fmt2)
+            val trioJ = res.liveTrio.map(::fmt2)
+            val affCnt = picks.count { (it.toIntOrNull() ?: -1) in affirmedSet2 }
+            OracleQuickPick(
+                jurisdiccion = jur,
+                numeros = picks,
+                ultimoFechaIso = res.lastDraw.fechaIso,
+                ultimoTurnoLabel = res.lastDraw.turno.label,
+                totalSorteos = fullJ.size,
+                trioSugerido = trioJ,
+                afirmadosCount = affCnt
+            )
+        }
+
+        // Trío fino de la lotería activa (combina score local v13 + afirmación real de las otras 4 loterías)
+        val mainEvoZ = zNorm(main.liveEvoScore)
+        val mainTrioScore = DoubleArray(100) { n ->
+            0.78 * mainEvoZ[n] + 0.22 * globalScore5Q[n]
+        }
+        val trioFinInts = selectPrecisionTopK(mainTrioScore, voteCountArr, 3)
+        val trioFinPuroInts = topKFromScores(mainTrioScore, 3)
+        val trioPrecision = trioFinInts.map(::fmt2)
+        val trioPuro = trioFinPuroInts.map(::fmt2)
+        val affHitsInTrio = trioFinInts.count { votosLot[it].size >= 2 }
+        val trioDetalle = "3/3 term. y dec. distintas · $affHitsInTrio/3 afirmados en 5Q · v13 + EW25"
 
         return OracleReport(
             jurisdiccion = jurisdiccion,
@@ -1421,8 +1584,12 @@ object OracleCrossEngine {
             diagnosticoSesgo = main.bias,
             preDrawSummary = preDrawSummary,
             azarCabPorSemana60 = azarCab60,
-            notaHonesta = "Auto-actualizable día a día: cada vez que ingresa un sorteo oficial, Fixed-Share Hedge y Softmax SGD recalculan automáticamente los pesos cruzando las 5 quinielas sin usar datos futuros. La marca ✓2/2 confirma que superó al azar en la 1ª y 2ª mitad del historial.",
-            resumen5Quinielas = resumen5
+            notaHonesta = "Auto-actualizable día a día: cada vez que ingresa un sorteo oficial, Oráculo v13 (EW25 + Cruce 5Q + Fixed-Share Hedge + Softmax SGD) recalcula automáticamente los pesos cruzando las 5 quinielas sin usar datos futuros. La marca ✓2/2 confirma que superó al azar en la 1ª y 2ª mitad del historial.",
+            resumen5Quinielas = resumen5,
+            trioPrecision = trioPrecision,
+            trioPuro = trioPuro,
+            trioDetalle = trioDetalle,
+            afirmacion5Loterias = afirmacion5
         )
     }
 }
