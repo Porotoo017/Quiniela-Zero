@@ -150,7 +150,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     val calendarErrorState: StateFlow<String?> = _calendarError
     private val oracleError = MutableStateFlow<String?>(null)
     private val dbSeeded = MutableStateFlow(false)
-    private val oraclePoolSize = MutableStateFlow(5)
+    private val oraclePoolSize = MutableStateFlow(3)
     private var lastAutoSyncMillis: Long = 0L
 
     // Flujos exclusivos del módulo Quiniela Plus

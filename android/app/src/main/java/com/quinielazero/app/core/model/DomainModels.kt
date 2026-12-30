@@ -268,7 +268,7 @@ data class ConfiguracionApp(
     val dailyLimitArs: Double = 5000.0,
     val weeklyLimitArs: Double = 20000.0,
     val avoidImmediateRepeat: Boolean = false,
-    val topCount: Int = 5,
+    val topCount: Int = 3,
     val includeCrossJurisdiction: Boolean = true,
     val turnoFiltro: TurnoSorteo? = null,
     val estrategia: EstrategiaSeleccion = EstrategiaSeleccion.SOLO_CABEZA

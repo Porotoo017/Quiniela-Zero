@@ -293,12 +293,19 @@ class EncryptedTicketStore(context: Context) {
     }
 
     fun loadConfig(): ConfiguracionApp {
-        val raw = prefs.getString("config_json", null) ?: return ConfiguracionApp()
+        val migratedTop3 = prefs.getBoolean("migrated_default_top3_v1422", false)
+        val raw = prefs.getString("config_json", null)
+        if (raw == null) {
+            if (!migratedTop3) prefs.edit().putBoolean("migrated_default_top3_v1422", true).apply()
+            return ConfiguracionApp()
+        }
         return runCatching {
             val obj = JSONObject(raw)
             val mutedArr = obj.optJSONArray("mutedDays") ?: JSONArray()
             val holidayArr = obj.optJSONArray("holidayDates") ?: JSONArray()
-            ConfiguracionApp(
+            val savedTop = obj.optInt("topCount", 3)
+            val effectiveTop = if (!migratedTop3) 3 else savedTop
+            val cfg = ConfiguracionApp(
                 themeMode = ThemeMode.entries.getOrElse(obj.optInt("themeMode", 0)) { ThemeMode.AUTO },
                 holidayMode = obj.optBoolean("holidayMode", false),
                 holidayDates = (0 until holidayArr.length()).map { holidayArr.getString(it) }.toSet(),
@@ -310,9 +317,14 @@ class EncryptedTicketStore(context: Context) {
                 dailyLimitArs = obj.optDouble("dailyLimitArs", 5000.0),
                 weeklyLimitArs = obj.optDouble("weeklyLimitArs", 20000.0),
                 avoidImmediateRepeat = obj.optBoolean("avoidImmediateRepeat", true),
-                topCount = obj.optInt("topCount", 5),
+                topCount = effectiveTop,
                 includeCrossJurisdiction = obj.optBoolean("includeCrossJurisdiction", true)
             )
+            if (!migratedTop3) {
+                prefs.edit().putBoolean("migrated_default_top3_v1422", true).apply()
+                saveConfig(cfg)
+            }
+            cfg
         }.getOrElse { ConfiguracionApp() }
     }
 

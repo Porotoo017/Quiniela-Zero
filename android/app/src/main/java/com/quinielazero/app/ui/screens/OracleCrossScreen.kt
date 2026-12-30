@@ -135,7 +135,7 @@ fun OracleCrossScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         listOf(3, 5, 8, 10).forEach { sz ->
-                            val selected = (report?.poolSize ?: 5) == sz
+                            val selected = (report?.poolSize ?: 3) == sz
                             FilterChip(
                                 selected = selected,
                                 onClick = { viewModel.selectOraclePoolSize(sz) },
