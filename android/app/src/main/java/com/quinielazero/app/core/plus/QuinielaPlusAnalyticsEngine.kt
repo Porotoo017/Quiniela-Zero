@@ -681,15 +681,6 @@ object QuinielaPlusAnalyticsEngine {
 
         val trans1 = Array(100) { IntArray(100) }
         val from1 = IntArray(100)
-        val transCab = Array(100) { IntArray(100) }
-        val fromCab = IntArray(100)
-        val cooc = IntArray(100 * 100)
-        val dowParsed = chronological.map { runCatching { LocalDate.parse(it.fechaIso).dayOfWeek.value }.getOrDefault(1) }
-        val dowPresMap = Array(8) { IntArray(100) }
-        val dowTotArr = IntArray(8)
-        val mod3Ew = DoubleArray(100)
-        val decay35 = exp(-ln(2.0) / 35.0)
-        val uniqPrevCache = parsed.map { it.distinct() }
         val trans2 = Array(100) { IntArray(100) }
         val from2 = IntArray(100)
         val targetBase = IntArray(100)
@@ -1549,6 +1540,15 @@ object QuinielaPlusAnalyticsEngine {
         val lastSeen = IntArray(100) { -1 }
         val trans1 = Array(100) { IntArray(100) }
         val from1 = IntArray(100)
+        val transCab = Array(100) { IntArray(100) }
+        val fromCab = IntArray(100)
+        val cooc = IntArray(100 * 100)
+        val dowParsed = chronological.map { runCatching { LocalDate.parse(it.fechaIso).dayOfWeek.value }.getOrDefault(1) }
+        val dowPresMap = Array(8) { IntArray(100) }
+        val dowTotArr = IntArray(8)
+        val mod3Ew = DoubleArray(100)
+        val decay35 = exp(-ln(2.0) / 35.0)
+        val uniqPrevCache = parsed.map { it.distinct() }
 
         var sumHits = 0; var ge1 = 0; var ge2 = 0; var ge3 = 0; var ge4 = 0; var ge5 = 0; var cabHit = 0
         var m3Ge3 = 0; var m3Ge4 = 0; var m3Ge5 = 0; var m3Eval = 0
