@@ -5,6 +5,7 @@ import com.quinielazero.app.core.model.QuinielaMeanings
 import com.quinielazero.app.core.model.SorteoDomain
 import com.quinielazero.app.core.model.sorteosPorSemana
 import java.time.LocalDate
+import java.util.Locale
 import java.time.temporal.WeekFields
 import kotlin.math.abs
 import kotlin.math.exp
