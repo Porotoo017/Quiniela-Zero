@@ -109,18 +109,55 @@ object QuinielaPlusAnalyticsEngine {
             PlusEstrategia.COBERTURA_MAX -> PlusPesosMotor(0.42, 0.28, 0.18, 0.12)
         }
         val normalizedWeights = normalizeWeights(baseWeights)
-        val ranking = scoreAndRankCandidates(
+        val cross = computeSymmetryAndModalityCross(chronological, basic, temporal)
+
+        val rankedPack = scoreAndRankCandidates(
             basic = basic,
             patterns = patterns,
             temporal = temporal,
+            cross = cross,
             pesos = normalizedWeights
         )
+        val ranking = rankedPack.ranking
 
         val combinations = buildCoherentCombinations(
             ranking = ranking,
+            rankedPack = rankedPack,
+            pmiMatrix = patterns.pmiMatrix,
             desiredCount = topCombinaciones.coerceIn(1, 8),
             chronological = chronological
         )
+
+        val trioInts = selectPrecisionGroup(
+            rankedInts = ranking.mapNotNull { it.numero.toIntOrNull() },
+            scores = rankedPack.refinedScores,
+            pmiMatrix = patterns.pmiMatrix,
+            famCount6 = rankedPack.famCount6,
+            count = 3
+        )
+        val nucleo5Ints = selectPrecisionGroup(
+            rankedInts = ranking.mapNotNull { it.numero.toIntOrNull() },
+            scores = rankedPack.refinedScores,
+            pmiMatrix = patterns.pmiMatrix,
+            famCount6 = rankedPack.famCount6,
+            count = 5
+        )
+        val trioNums = trioInts.map { fmt2(it) }
+        val nucleo5Nums = nucleo5Ints.map { fmt2(it) }
+        val trioAvgFam = if (trioInts.isNotEmpty()) trioInts.map { rankedPack.famCount6[it] }.average() else 0.0
+        val trioMeanPmi = meanPairPmi(trioInts, patterns.pmiMatrix)
+        val trioPmiLabel = if (trioMeanPmi >= 0.0) String.format(Locale.US, "+%.2f", trioMeanPmi) else String.format(Locale.US, "%.2f", trioMeanPmi)
+        val detalleTrio = if (trioInts.size == 3) {
+            "3/3 term. y dec. distintas · Consenso ${String.format(Locale.US, "%.1f", trioAvgFam)}/6 · PMI $trioPmiLabel"
+        } else ""
+        val detalleCruces = buildList {
+            add("Bayes + EWMA 15/45/150")
+            add("Weibull + entropía")
+            add("Co-ocurrencia PMI")
+            add("Markov t-1/t-2 + Cabeza")
+            add("Simetrías ±50/inv/99-n + ${cross.nextDowLabel}")
+            if (cross.has4Digits) add("3 Modalidades (Plus/Súper/Chance)") else add("Estabilidad multi-ventana")
+        }
 
         val backtest = runRigorousBacktest(
             chronological = chronological,
@@ -180,7 +217,11 @@ object QuinielaPlusAnalyticsEngine {
             pesosAplicados = normalizedWeights,
             estrategia = estrategia,
             backtest = backtest,
-            sistemasRueda = ruedas
+            sistemasRueda = ruedas,
+            trioPrecision = trioNums,
+            nucleo5 = nucleo5Nums,
+            detalleTrio = detalleTrio,
+            detalleCruces = detalleCruces
         )
     }
 
@@ -381,7 +422,8 @@ object QuinielaPlusAnalyticsEngine {
         val summary: PlusPatronesResumen,
         val endingScore: DoubleArray,
         val decadeScore: DoubleArray,
-        val pairAffinityScore: DoubleArray
+        val pairAffinityScore: DoubleArray,
+        val pmiMatrix: Array<DoubleArray>
     )
 
     private fun computePatterns(
@@ -569,6 +611,18 @@ object QuinielaPlusAnalyticsEngine {
         }
         val pairAffinityScore = normalizeMinMax(rawPmi)
 
+        val pmiMatrix = Array(100) { DoubleArray(100) }
+        val margP = DoubleArray(100) { idx -> (freqPres[idx] + 1.0) / (nDraws + 5.0) }
+        for (a in 0 until 100) {
+            for (b in a + 1 until 100) {
+                val cnt = pairCounts[a * 100 + b]
+                val pJoint = (cnt + 0.4) / (nDraws + 2.0)
+                val pmi = ln(pJoint / max(1e-6, margP[a] * margP[b])).coerceIn(-1.5, 1.5)
+                pmiMatrix[a][b] = pmi
+                pmiMatrix[b][a] = pmi
+            }
+        }
+
         return PatternMetrics(
             summary = PlusPatronesResumen(
                 paresFrecuentes = topPairs,
@@ -588,7 +642,8 @@ object QuinielaPlusAnalyticsEngine {
             ),
             endingScore = endingScore,
             decadeScore = decadeScore,
-            pairAffinityScore = pairAffinityScore
+            pairAffinityScore = pairAffinityScore,
+            pmiMatrix = pmiMatrix
         )
     }
 
@@ -601,6 +656,9 @@ object QuinielaPlusAnalyticsEngine {
         val monthlyStats: List<PlusCicloEstacional>,
         val markovProb: DoubleArray,
         val markovLift: DoubleArray,
+        val markovCabProb: DoubleArray,
+        val dowNorm: DoubleArray,
+        val nextDowLabel: String,
         val temporalScore: DoubleArray
     )
 
@@ -623,6 +681,15 @@ object QuinielaPlusAnalyticsEngine {
 
         val trans1 = Array(100) { IntArray(100) }
         val from1 = IntArray(100)
+        val transCab = Array(100) { IntArray(100) }
+        val fromCab = IntArray(100)
+        val cooc = IntArray(100 * 100)
+        val dowParsed = chronological.map { runCatching { LocalDate.parse(it.fechaIso).dayOfWeek.value }.getOrDefault(1) }
+        val dowPresMap = Array(8) { IntArray(100) }
+        val dowTotArr = IntArray(8)
+        val mod3Ew = DoubleArray(100)
+        val decay35 = exp(-ln(2.0) / 35.0)
+        val uniqPrevCache = parsed.map { it.distinct() }
         val trans2 = Array(100) { IntArray(100) }
         val from2 = IntArray(100)
         val targetBase = IntArray(100)
@@ -722,11 +789,43 @@ object QuinielaPlusAnalyticsEngine {
             markovLift[b] = p / baseRate
         }
 
+        // Markov específico desde la Cabeza (pos 0) del último sorteo hacia los 20 números siguientes
+        val cabTrans = IntArray(100)
+        var cabFrom = 0
+        val lastCab = chronological.last().numerosPlus.firstOrNull()?.toIntOrNull()?.takeIf { it in 0..99 } ?: -1
+        if (lastCab >= 0) {
+            for (idx in 1 until nDraws) {
+                val prevCab = chronological[idx - 1].numerosPlus.firstOrNull()?.toIntOrNull() ?: continue
+                if (prevCab == lastCab) {
+                    cabFrom++
+                    for (b in uniqueSets[idx]) cabTrans[b]++
+                }
+            }
+        }
+        val markovCabProb = DoubleArray(100) { b ->
+            if (cabFrom > 0) ((cabTrans[b] + 6.0 * P0_THEO) / (cabFrom + 6.0)).coerceIn(0.05, 0.45)
+            else markovProb[b]
+        }
+
         val targetDowArr = dowFreq[nextExpectedDow] ?: IntArray(100)
-        val dowNorm = normalizeMinMax(DoubleArray(100) { targetDowArr[it].toDouble() })
+        val targetDowCnt = (dowCounts[nextExpectedDow] ?: 0).coerceAtLeast(1)
+        val dowSmoothed = DoubleArray(100) { v ->
+            (targetDowArr[v] + 15.0 * P0_THEO) / (targetDowCnt + 15.0)
+        }
+        val dowNorm = normalizeMinMax(dowSmoothed)
+        val nextDowLabel = when (nextExpectedDow) {
+            DayOfWeek.MONDAY -> "Lun"
+            DayOfWeek.TUESDAY -> "Mar"
+            DayOfWeek.WEDNESDAY -> "Mié"
+            DayOfWeek.THURSDAY -> "Jue"
+            DayOfWeek.FRIDAY -> "Vie"
+            DayOfWeek.SATURDAY -> "Sáb"
+            DayOfWeek.SUNDAY -> "Dom"
+        }
+        val cabNorm = normalizeMinMax(markovCabProb)
         val liftNorm = normalizeMinMax(markovLift)
         val temporalScore = DoubleArray(100) { i ->
-            (0.55 * liftNorm[i] + 0.25 * dowNorm[i] + 0.20 * basic.gapEntropy[i]).coerceIn(0.0, 1.0)
+            (0.42 * liftNorm[i] + 0.22 * cabNorm[i] + 0.18 * dowNorm[i] + 0.18 * basic.gapEntropy[i]).coerceIn(0.0, 1.0)
         }
 
         return TemporalMetrics(
@@ -734,13 +833,105 @@ object QuinielaPlusAnalyticsEngine {
             monthlyStats = monthlyStats,
             markovProb = markovProb,
             markovLift = markovLift,
+            markovCabProb = markovCabProb,
+            dowNorm = dowNorm,
+            nextDowLabel = nextDowLabel,
             temporalScore = temporalScore
         )
     }
 
     // -------------------------------------------------------------------------
-    // MÓDULO D: Consenso 4 Familias Independientes + Score Calibrado
+    // MÓDULO D: Cruce de 6 Familias (incluye Simetrías+Día y 3 Modalidades)
     // -------------------------------------------------------------------------
+
+    private data class CrossSignals(
+        val symmetryDowScore: DoubleArray,
+        val modality3Score: DoubleArray,
+        val has4Digits: Boolean,
+        val nextDowLabel: String
+    )
+
+    private data class RankedPack(
+        val ranking: List<PlusNumeroStats>,
+        val refinedScores: DoubleArray,
+        val sFreq: DoubleArray,
+        val sGap: DoubleArray,
+        val sPat: DoubleArray,
+        val sTemp: DoubleArray,
+        val sSymDow: DoubleArray,
+        val sMod3: DoubleArray,
+        val famCount6: IntArray,
+        val has4Digits: Boolean
+    )
+
+    private fun computeSymmetryAndModalityCross(
+        chronological: List<PlusSorteo>,
+        basic: BasicMetrics,
+        temporal: TemporalMetrics
+    ): CrossSignals {
+        val lastNums = chronological.last().numerosPlus
+            .mapNotNull { it.toIntOrNull()?.takeIf { v -> v in 0..99 } }
+            .distinct()
+        // Familia 5: Simetrías (espejo ±50, inverso ab<->ba, complemento 99-n, ±1) sobre Top-5 previo + perfil del día esperado
+        val symRaw = DoubleArray(100)
+        val topLim = min(5, lastNums.size)
+        for (rk in 0 until topLim) {
+            val v = lastNums[rk]
+            val wt = if (rk == 0) 1.0 else (0.72 - rk * 0.10)
+            val inv = (v % 10) * 10 + (v / 10)
+            val esp = (v + 50) % 100
+            val cmp = 99 - v
+            symRaw[v] += wt * 0.65
+            symRaw[inv] += wt * 0.85
+            symRaw[esp] += wt * 0.80
+            symRaw[cmp] += wt * 0.70
+            symRaw[(v + 1) % 100] += wt * 0.35
+            symRaw[(v + 99) % 100] += wt * 0.35
+        }
+        val symNorm = normalizeMinMax(symRaw)
+        val symmetryDowScore = DoubleArray(100) { i ->
+            (0.52 * symNorm[i] + 0.48 * temporal.dowNorm[i]).coerceIn(0.0, 1.0)
+        }
+
+        // Familia 6: Cruce 3 Modalidades (Plus + Súper Plus + Chance Plus) si existen 4 cifras
+        val has4 = chronological.any { it.numerosCompletos4.size == 20 }
+        val mod3Score = if (has4) {
+            val ewMod = DoubleArray(100)
+            val presMod = IntArray(100)
+            val decay = exp(-ln(2.0) / 35.0)
+            val seen = BooleanArray(100)
+            for (d in chronological) {
+                for (v in 0..99) ewMod[v] *= decay
+                if (d.numerosCompletos4.size == 20) {
+                    seen.fill(false)
+                    for (raw4 in d.numerosCompletos4) {
+                        if (raw4.length >= 3) {
+                            val s = raw4.take(2).toIntOrNull()
+                            if (s != null && s in 0..99 && !seen[s]) { seen[s] = true; ewMod[s] += 0.55; presMod[s]++ }
+                            val c = raw4.substring(1, 3).toIntOrNull()
+                            if (c != null && c in 0..99 && !seen[c]) { seen[c] = true; ewMod[c] += 0.45; presMod[c]++ }
+                        }
+                    }
+                }
+            }
+            val ewNorm = normalizeMinMax(ewMod)
+            val prNorm = normalizeMinMax(DoubleArray(100) { presMod[it].toDouble() })
+            DoubleArray(100) { i ->
+                (0.50 * ewNorm[i] + 0.30 * prNorm[i] + 0.20 * (basic.stabilityPct[i] / 100.0)).coerceIn(0.0, 1.0)
+            }
+        } else {
+            DoubleArray(100) { i ->
+                (0.60 * (basic.stabilityPct[i] / 100.0) + 0.40 * basic.ewma150Norm[i]).coerceIn(0.0, 1.0)
+            }
+        }
+
+        return CrossSignals(
+            symmetryDowScore = symmetryDowScore,
+            modality3Score = mod3Score,
+            has4Digits = has4,
+            nextDowLabel = temporal.nextDowLabel
+        )
+    }
 
     private fun normalizeWeights(p: PlusPesosMotor): PlusPesosMotor {
         val f = p.pesoFrecuencia.coerceAtLeast(0.0)
@@ -756,8 +947,9 @@ object QuinielaPlusAnalyticsEngine {
         basic: BasicMetrics,
         patterns: PatternMetrics,
         temporal: TemporalMetrics,
+        cross: CrossSignals,
         pesos: PlusPesosMotor
-    ): List<PlusNumeroStats> {
+    ): RankedPack {
         val bayesNorm = normalizeMinMax(basic.probBayes)
         val maxGap = basic.gap.maxOrNull()?.coerceAtLeast(1) ?: 1
 
@@ -769,15 +961,15 @@ object QuinielaPlusAnalyticsEngine {
 
         for (i in 0..99) {
             // Familia 1: Bayes-Frecuencia + multi-scale EWMA
-            val sFreq = (0.40 * bayesNorm[i] + 0.35 * basic.ewma15Norm[i] + 0.25 * basic.ewma45Norm[i]).coerceIn(0.0, 1.0)
+            val sFreq = (0.38 * bayesNorm[i] + 0.34 * basic.ewma15Norm[i] + 0.28 * basic.ewma45Norm[i]).coerceIn(0.0, 1.0)
             // Familia 2: Recencia Weibull + entropía de intervalos
             val ratioGap = basic.gap[i] / basic.meanGapPerNum[i].coerceAtLeast(1.0)
             val weibull = 1.0 - exp(-(ratioGap * ratioGap * 0.40 + ratioGap * 0.60) * 0.75)
             val gapNorm = min(1.0, basic.gap[i].toDouble() / maxGap)
             val sGap = (0.45 * weibull + 0.35 * gapNorm + 0.20 * basic.gapEntropy[i]).coerceIn(0.0, 1.0)
             // Familia 3: Patrones + PMI con último sorteo
-            val sPat = (0.40 * patterns.endingScore[i] + 0.25 * patterns.decadeScore[i] + 0.35 * patterns.pairAffinityScore[i]).coerceIn(0.0, 1.0)
-            // Familia 4: Temporal + Markov multi-lag Dirichlet
+            val sPat = (0.36 * patterns.endingScore[i] + 0.24 * patterns.decadeScore[i] + 0.40 * patterns.pairAffinityScore[i]).coerceIn(0.0, 1.0)
+            // Familia 4: Temporal + Markov multi-lag (t-1, t-2, Cabeza)
             val sTemp = temporal.temporalScore[i].coerceIn(0.0, 1.0)
 
             sFreqArr[i] = sFreq
@@ -785,31 +977,40 @@ object QuinielaPlusAnalyticsEngine {
             sPatArr[i] = sPat
             sTempArr[i] = sTemp
 
-            rawScores[i] =
+            val base4 =
                 pesos.pesoFrecuencia * sFreq +
                 pesos.pesoAtraso * sGap +
                 pesos.pesoPatrones * sPat +
                 pesos.pesoTemporalMarkov * sTemp
+
+            rawScores[i] = 0.76 * base4 + 0.13 * cross.symmetryDowScore[i] + 0.11 * cross.modality3Score[i]
         }
 
-        // Consenso de 4 familias independientes (cuántas lo ubican en su Top 25)
+        // Consenso de 4 familias clásicas (preserva invariante 0..4) + consenso ampliado de 6 cruces
         val fam1 = (0..99).sortedByDescending { sFreqArr[it] }.take(25).toSet()
         val fam2 = (0..99).sortedByDescending { sGapArr[it] }.take(25).toSet()
         val fam3 = (0..99).sortedByDescending { sPatArr[it] }.take(25).toSet()
         val fam4 = (0..99).sortedByDescending { sTempArr[it] }.take(25).toSet()
+        val fam5 = (0..99).sortedByDescending { cross.symmetryDowScore[it] }.take(25).toSet()
+        val fam6 = (0..99).sortedByDescending { cross.modality3Score[it] }.take(25).toSet()
 
-        // Ajuste conservador de consenso + estabilidad multi-ventana
+        val famCount6 = IntArray(100) { i ->
+            (if (i in fam1) 1 else 0) + (if (i in fam2) 1 else 0) + (if (i in fam3) 1 else 0) +
+                (if (i in fam4) 1 else 0) + (if (i in fam5) 1 else 0) + (if (i in fam6) 1 else 0)
+        }
+
+        // Ajuste conservador de consenso 6-familias + estabilidad multi-ventana
         val refinedScores = DoubleArray(100) { i ->
-            val fc = (if (i in fam1) 1 else 0) + (if (i in fam2) 1 else 0) + (if (i in fam3) 1 else 0) + (if (i in fam4) 1 else 0)
             val stabAdj = ((basic.stabilityPct[i] - 50.0) / 100.0) * 0.03
-            val consAdj = (fc / 4.0 - 0.5) * 0.035
+            val consAdj = (famCount6[i] / 6.0 - 0.5) * 0.055
             (rawScores[i] + stabAdj + consAdj).coerceIn(0.0, 1.0)
         }
 
-        // Probabilidad calibrada conservadora combinando Beta-Binomial + EWMA + Markov (siempre anclada en P0_THEO)
+        // Probabilidad calibrada conservadora (anclada en P0_THEO)
         val calProb = DoubleArray(100) { i ->
-            val ewSignal = (basic.ewma15Norm[i] - 0.5) * 0.030
-            val p = 0.55 * basic.probBayes[i] + 0.30 * temporal.markovProb[i] + 0.15 * P0_THEO + ewSignal
+            val ewSignal = (basic.ewma15Norm[i] - 0.5) * 0.025
+            val cabSignal = (temporal.markovCabProb[i] - P0_THEO) * 0.10
+            val p = 0.52 * basic.probBayes[i] + 0.28 * temporal.markovProb[i] + 0.20 * P0_THEO + ewSignal + cabSignal
             p.coerceIn(0.08, 0.35)
         }
 
@@ -817,13 +1018,15 @@ object QuinielaPlusAnalyticsEngine {
         val maxS = refinedScores.maxOrNull() ?: 1.0
         val span = (maxS - minS).coerceAtLeast(0.0001)
 
-        return (0..99).map { i ->
-            val fc = (if (i in fam1) 1 else 0) + (if (i in fam2) 1 else 0) + (if (i in fam3) 1 else 0) + (if (i in fam4) 1 else 0)
+        val ranking = (0..99).map { i ->
+            val fc4 = (if (i in fam1) 1 else 0) + (if (i in fam2) 1 else 0) + (if (i in fam3) 1 else 0) + (if (i in fam4) 1 else 0)
             val scaled0to100 = (35.0 + ((refinedScores[i] - minS) / span) * 64.0).roundToInt().coerceIn(1, 99)
             val isOutlier = abs(basic.zScore[i]) >= 1.96
             val explicacion = when {
-                fc >= 3 && basic.ewma15Norm[i] >= 0.65 ->
-                    "Consenso $fc/4 · ${basic.freqPresencia[i]} presencias · ${basic.gap[i]} sin salir"
+                famCount6[i] >= 4 && basic.ewma15Norm[i] >= 0.60 ->
+                    "Multi-cruce ${famCount6[i]}/6 · ${basic.freqPresencia[i]} pres. · ${basic.gap[i]} sin salir"
+                fc4 >= 3 && basic.ewma15Norm[i] >= 0.65 ->
+                    "Consenso $fc4/4 · ${basic.freqPresencia[i]} presencias · ${basic.gap[i]} sin salir"
                 basic.zScore[i] >= 1.2 || basic.recentFreq[i] >= 4 ->
                     "Pulso alto · ${basic.freqPresencia[i]} presencias (${basic.gap[i]} sin salir)"
                 basic.gap[i] >= 11 ->
@@ -850,7 +1053,7 @@ object QuinielaPlusAnalyticsEngine {
                 puntaje0a100 = scaled0to100,
                 explicacion = explicacion,
                 probCalibradaPct = calProb[i] * 100.0,
-                consensoFamilias = fc,
+                consensoFamilias = fc4,
                 estabilidadPct = basic.stabilityPct[i],
                 ewma15Score = basic.ewma15Norm[i],
                 entropiaIntervalo = basic.gapEntropy[i],
@@ -862,6 +1065,19 @@ object QuinielaPlusAnalyticsEngine {
                 .thenByDescending { it.consensoFamilias }
                 .thenByDescending { it.frecuenciaPresencia }
                 .thenBy { it.numero }
+        )
+
+        return RankedPack(
+            ranking = ranking,
+            refinedScores = refinedScores,
+            sFreq = sFreqArr,
+            sGap = sGapArr,
+            sPat = sPatArr,
+            sTemp = sTempArr,
+            sSymDow = cross.symmetryDowScore,
+            sMod3 = cross.modality3Score,
+            famCount6 = famCount6,
+            has4Digits = cross.has4Digits
         )
     }
 
@@ -911,6 +1127,126 @@ object QuinielaPlusAnalyticsEngine {
         if (chosen.size < 8) {
             for (v in ordered) {
                 if (chosen.size == 8) break
+                if (v !in chosen) chosen.add(v)
+            }
+        }
+        return chosen.sorted()
+    }
+
+    private fun meanPairPmi(nums: List<Int>, pmiMatrix: Array<DoubleArray>): Double {
+        if (nums.size < 2) return 0.0
+        var sum = 0.0; var cnt = 0
+        for (i in 0 until nums.size) {
+            for (j in i + 1 until nums.size) {
+                sum += pmiMatrix[nums[i]][nums[j]]
+                cnt++
+            }
+        }
+        return if (cnt > 0) sum / cnt else 0.0
+    }
+
+    /**
+     * Selección conjunta de 8 números preservando cobertura máxima ±1 (=24/100) y 8/8 terminaciones únicas,
+     * optimizando por afinidad PMI mutua + equilibrio par/alto mediante refinamiento local 1-swap determinístico.
+     */
+    private fun selectOptimalEightJoint(
+        rankedInts: List<Int>,
+        scores: DoubleArray,
+        pmiMatrix: Array<DoubleArray>,
+        startAnchor: Int = 0
+    ): List<Int> {
+        val base = selectOptimalEight(rankedInts, startAnchor).toMutableList()
+        if (base.size < 8) return base.sorted()
+        val baseCov = approxCov(base)
+        val baseTerm = base.map { it % 10 }.distinct().size
+        val pool = rankedInts.take(36)
+
+        fun obj(list: List<Int>): Double {
+            var s = 0.0; var even = 0; var high = 0
+            for (v in list) {
+                s += scores[v]
+                if (v % 2 == 0) even++
+                if (v >= 50) high++
+            }
+            val pmi = meanPairPmi(list, pmiMatrix)
+            val balPen = (abs(even - 4) + abs(high - 4)) * 0.012
+            return s + 0.35 * pmi - balPen
+        }
+
+        var bestObj = obj(base)
+        for (pos in 0 until 8) {
+            val orig = base[pos]
+            var bestCand = orig
+            var localBest = bestObj
+            for (cand in pool) {
+                if (cand in base) continue
+                base[pos] = cand
+                val termOk = base.map { it % 10 }.distinct().size >= baseTerm
+                val covOk = approxCov(base) >= baseCov
+                if (termOk && covOk) {
+                    val vObj = obj(base)
+                    if (vObj > localBest + 1e-6) {
+                        localBest = vObj
+                        bestCand = cand
+                    }
+                }
+            }
+            base[pos] = bestCand
+            bestObj = localBest
+        }
+        return base.sorted()
+    }
+
+    /**
+     * Selector de precisión para Trío (3 n°) y Núcleo (5 n°):
+     * terminaciones distintas, decenas distintas, distancia circular >= 3 y consenso 6 familias + PMI conjunto.
+     */
+    private fun selectPrecisionGroup(
+        rankedInts: List<Int>,
+        scores: DoubleArray,
+        pmiMatrix: Array<DoubleArray>,
+        famCount6: IntArray,
+        count: Int
+    ): List<Int> {
+        if (rankedInts.size < count) return rankedInts.take(count).sorted()
+        if (count == 3) {
+            val pool = rankedInts.take(min(22, rankedInts.size))
+            var best = emptyList<Int>()
+            var bestObj = -1e18
+            for (i in 0 until pool.size) {
+                val a = pool[i]
+                for (j in i + 1 until pool.size) {
+                    val b = pool[j]
+                    if (a % 10 == b % 10 || a / 10 == b / 10 || circDist(a, b) < 3) continue
+                    for (k in j + 1 until pool.size) {
+                        val c = pool[k]
+                        if (c % 10 == a % 10 || c % 10 == b % 10) continue
+                        if (c / 10 == a / 10 || c / 10 == b / 10) continue
+                        if (circDist(c, a) < 3 || circDist(c, b) < 3) continue
+                        val pmi = (pmiMatrix[a][b] + pmiMatrix[a][c] + pmiMatrix[b][c]) / 3.0
+                        val fam = (famCount6[a] + famCount6[b] + famCount6[c]) / 18.0
+                        val obj = (scores[a] + scores[b] + scores[c]) + 0.14 * pmi + 0.09 * fam
+                        if (obj > bestObj) {
+                            bestObj = obj
+                            best = listOf(a, b, c)
+                        }
+                    }
+                }
+            }
+            if (best.size == 3) return best.sorted()
+        }
+        val chosen = ArrayList<Int>(count)
+        val usedEnd = BooleanArray(10)
+        val usedDec = BooleanArray(10)
+        for (v in rankedInts) {
+            if (chosen.size == count) break
+            if (usedEnd[v % 10] || usedDec[v / 10]) continue
+            if (chosen.any { circDist(v, it) < 3 }) continue
+            chosen.add(v); usedEnd[v % 10] = true; usedDec[v / 10] = true
+        }
+        if (chosen.size < count) {
+            for (v in rankedInts) {
+                if (chosen.size == count) break
                 if (v !in chosen) chosen.add(v)
             }
         }
@@ -1084,6 +1420,101 @@ object QuinielaPlusAnalyticsEngine {
         }
     }
 
+    /**
+     * Scorer causal completo con los mismos 6 cruces del motor en vivo (sin fuga futura):
+     * Bayes+EWMA, Weibull, PMI con último sorteo, Markov t-1 + Cabeza, Simetrías+Día y 3-Modalidades.
+     */
+    private fun scoreCausalCross(
+        t: Int,
+        pres: IntArray,
+        ew15: DoubleArray,
+        ew45: DoubleArray,
+        lastSeen: IntArray,
+        trans1: Array<IntArray>,
+        from1: IntArray,
+        transCab: Array<IntArray>,
+        fromCab: IntArray,
+        cooc: IntArray,
+        prevUniq: List<Int>,
+        prevCab: Int,
+        dowPres: IntArray?,
+        dowTot: Int,
+        mod3Ew: DoubleArray,
+        has4Any: Boolean,
+        estrategia: PlusEstrategia,
+        pesos: PlusPesosMotor
+    ): DoubleArray {
+        val alpha0 = PRIOR_STRENGTH * P0_THEO
+        val dirAlpha = 6.0 * P0_THEO
+        val n15 = normalizeMinMax(ew15)
+        val n45 = normalizeMinMax(ew45)
+        val modNorm = if (has4Any) normalizeMinMax(mod3Ew) else n45
+        val maxGap = (0..99).maxOf { if (lastSeen[it] >= 0) (t - 1 - lastSeen[it]) else t }.coerceAtLeast(1)
+        val meanGapBase = (0..99).map { v -> (t.toDouble() / (pres[v] + 1.0)).coerceAtLeast(2.0) }
+
+        val symRaw = DoubleArray(100)
+        val topLim = min(5, prevUniq.size)
+        for (rk in 0 until topLim) {
+            val v = prevUniq[rk]
+            val wt = if (rk == 0) 1.0 else (0.72 - rk * 0.10)
+            symRaw[v] += wt * 0.65
+            symRaw[(v % 10) * 10 + (v / 10)] += wt * 0.85
+            symRaw[(v + 50) % 100] += wt * 0.80
+            symRaw[99 - v] += wt * 0.70
+        }
+        val symNorm = normalizeMinMax(symRaw)
+
+        val pmiRaw = DoubleArray(100)
+        val mkRaw = DoubleArray(100)
+        val margP = DoubleArray(100) { v -> (pres[v] + 1.0) / (t + 5.0) }
+        for (v in 0..99) {
+            var sMk = 0.0; var nMk = 0
+            var sPmi = 0.0
+            for (a in prevUniq) {
+                if (from1[a] > 0) { sMk += (trans1[a][v] + dirAlpha) / (from1[a] + 6.0); nMk++ }
+                if (a != v) {
+                    val key = if (a < v) a * 100 + v else v * 100 + a
+                    val pJ = (cooc[key] + 0.4) / (t + 2.0)
+                    sPmi += ln(pJ / max(1e-6, margP[a] * margP[v]))
+                }
+            }
+            val p1 = if (nMk > 0) sMk / nMk else P0_THEO
+            val pCab = if (prevCab in 0..99 && fromCab[prevCab] > 0) (transCab[prevCab][v] + dirAlpha) / (fromCab[prevCab] + 6.0) else p1
+            mkRaw[v] = 0.70 * p1 + 0.30 * pCab
+            pmiRaw[v] = sPmi
+        }
+        val mkNorm = normalizeMinMax(mkRaw)
+        val pmiNorm = normalizeMinMax(pmiRaw)
+        val dowNorm = if (dowPres != null && dowTot > 0) {
+            normalizeMinMax(DoubleArray(100) { v -> (dowPres[v] + 15.0 * P0_THEO) / (dowTot + 15.0) })
+        } else n45
+
+        val wF = pesos.pesoFrecuencia
+        val wA = pesos.pesoAtraso
+        val wP = pesos.pesoPatrones
+        val wT = pesos.pesoTemporalMarkov
+        val wTot = max(1e-6, wF + wA + wP + wT)
+        return DoubleArray(100) { v ->
+            val pBayes = (pres[v] + alpha0) / (t + PRIOR_STRENGTH)
+            val sBayes = ((pBayes - P0_THEO) * 6.0 + 0.5).coerceIn(0.0, 1.0)
+            val sFreq = 0.38 * sBayes + 0.34 * n15[v] + 0.28 * n45[v]
+            val gap = (if (lastSeen[v] >= 0) (t - 1 - lastSeen[v]) else t).toDouble()
+            val rg = gap / meanGapBase[v]
+            val weibull = 1.0 - exp(-(rg * rg * 0.40 + rg * 0.60) * 0.75)
+            val sGap = 0.60 * weibull + 0.40 * min(1.0, gap / maxGap)
+            val sPat = pmiNorm[v]
+            val sTemp = 0.72 * mkNorm[v] + 0.28 * dowNorm[v]
+            val sSymDow = 0.52 * symNorm[v] + 0.48 * dowNorm[v]
+            val base4 = (wF * sFreq + wA * sGap + wP * sPat + wT * sTemp) / wTot
+            when (estrategia) {
+                PlusEstrategia.EN_RACHA -> 0.50 * n15[v] + 0.20 * mkNorm[v] + 0.18 * sBayes + 0.12 * pmiNorm[v]
+                PlusEstrategia.ATRASADOS -> 0.58 * sGap + 0.18 * sBayes + 0.14 * mkNorm[v] + 0.10 * sSymDow
+                PlusEstrategia.COBERTURA_MAX -> 0.32 * sBayes + 0.22 * n15[v] + 0.16 * sGap + 0.16 * pmiNorm[v] + 0.14 * mkNorm[v]
+                PlusEstrategia.EQUILIBRADA -> 0.76 * base4 + 0.13 * sSymDow + 0.11 * modNorm[v]
+            }
+        }
+    }
+
     // -------------------------------------------------------------------------
     // BACKTEST WALK-FORWARD RIGUROSO (ZERO LEAKAGE + COMPARATIVA HEAD-TO-HEAD)
     // -------------------------------------------------------------------------
@@ -1128,7 +1559,7 @@ object QuinielaPlusAnalyticsEngine {
         val verifiedLog = ArrayList<PlusHistorialVerificacion>(16)
 
         // Comparativa head-to-head de 6 estrategias/familias sobre los mismos sorteos
-        val compNames = listOf("Activa", "Bayes-Frec.", "EWMA 15", "Atraso", "Markov Dir.", "Azar teórico")
+        val compNames = listOf("Multi-Cruce 6F", "Bayes-Frec.", "EWMA 15", "Atraso", "Markov Dir.", "Azar teórico")
         val compHits = IntArray(6)
         val compGe4 = IntArray(6)
         val compGe5 = IntArray(6)
@@ -1143,7 +1574,29 @@ object QuinielaPlusAnalyticsEngine {
             val uniqList = (0..99).filter { actualMask[it] }
 
             if (idx >= startIdx) {
-                val activeSc = scoreCausalFast(idx, pres, ew15, ew45, lastSeen, estrategia, pesos)
+                val prevU = if (idx > 0) uniqPrevCache[idx - 1] else emptyList()
+                val prevC = if (idx > 0) (parsed[idx - 1].firstOrNull() ?: -1) else -1
+                val dw = dowParsed[idx].coerceIn(1, 7)
+                val activeSc = scoreCausalCross(
+                    t = idx,
+                    pres = pres,
+                    ew15 = ew15,
+                    ew45 = ew45,
+                    lastSeen = lastSeen,
+                    trans1 = trans1,
+                    from1 = from1,
+                    transCab = transCab,
+                    fromCab = fromCab,
+                    cooc = cooc,
+                    prevUniq = prevU,
+                    prevCab = prevC,
+                    dowPres = dowPresMap[dw],
+                    dowTot = dowTotArr[dw],
+                    mod3Ew = mod3Ew,
+                    has4Any = has4Any,
+                    estrategia = estrategia,
+                    pesos = pesos
+                )
                 val pBayes = DoubleArray(100) { v -> (pres[v] + alpha0) / (idx + PRIOR_STRENGTH) }
                 val ew15Sum = ew15.sum().coerceAtLeast(1e-6)
                 val pEw15 = DoubleArray(100) { v -> (P0_THEO + 0.18 * ((ew15[v] / ew15Sum) * 100.0 - 1.0) * P0_THEO).coerceIn(0.06, 0.40) }
@@ -1248,13 +1701,34 @@ object QuinielaPlusAnalyticsEngine {
             }
 
             // Actualizar estado estrictamente causal DESPUÉS de evaluar el sorteo actual
-            for (v in 0..99) { ew15[v] *= DECAY_15; ew45[v] *= DECAY_45 }
-            for (v in uniqList) { pres[v]++; ew15[v] += 1.0; ew45[v] += 1.0; lastSeen[v] = idx }
+            for (v in 0..99) { ew15[v] *= DECAY_15; ew45[v] *= DECAY_45; mod3Ew[v] *= decay35 }
+            val dwU = dowParsed[idx].coerceIn(1, 7)
+            dowTotArr[dwU]++
+            for (v in uniqList) {
+                pres[v]++; ew15[v] += 1.0; ew45[v] += 1.0; lastSeen[v] = idx
+                dowPresMap[dwU][v]++
+            }
+            for (ai in 0 until uniqList.size) {
+                val a = uniqList[ai]
+                for (bi in ai + 1 until uniqList.size) {
+                    val b = uniqList[bi]
+                    cooc[a * 100 + b]++
+                }
+            }
+            if (has4Any && supParsed[idx].isNotEmpty()) {
+                for (s in supParsed[idx].distinct()) mod3Ew[s] += 0.55
+                for (c in chnParsed[idx].distinct()) mod3Ew[c] += 0.45
+            }
             if (idx > 0) {
-                val prevUniq = parsed[idx - 1].distinct()
+                val prevUniq = uniqPrevCache[idx - 1]
                 for (a in prevUniq) {
                     from1[a]++
                     for (b in uniqList) trans1[a][b]++
+                }
+                val pc = parsed[idx - 1].firstOrNull() ?: -1
+                if (pc in 0..99) {
+                    fromCab[pc]++
+                    for (b in uniqList) transCab[pc][b]++
                 }
             }
         }
@@ -1327,33 +1801,72 @@ object QuinielaPlusAnalyticsEngine {
 
     private fun buildCoherentCombinations(
         ranking: List<PlusNumeroStats>,
+        rankedPack: RankedPack,
+        pmiMatrix: Array<DoubleArray>,
         desiredCount: Int,
         chronological: List<PlusSorteo> = emptyList()
     ): List<PlusCombinacionSugerida> {
         if (ranking.size < 8) return emptyList()
         val statsByNum = ranking.associateBy { it.numero }
         val rankedInts = ranking.mapNotNull { it.numero.toIntOrNull() }
-        val pickedCombinations = mutableListOf<List<String>>()
-        for (startAnchor in 0 until min(22, rankedInts.size)) {
+
+        // Perfiles complementarios para que cada boleta aporte un cruce distinto real
+        val profiles = listOf(
+            "Consenso 6 Cruces" to rankedPack.refinedScores,
+            "Multi-Cruce PMI" to DoubleArray(100) { i -> 0.42 * rankedPack.sPat[i] + 0.34 * rankedPack.sTemp[i] + 0.24 * rankedPack.sMod3[i] },
+            "Pulso + Markov" to DoubleArray(100) { i -> 0.45 * rankedPack.sFreq[i] + 0.38 * rankedPack.sTemp[i] + 0.17 * rankedPack.sSymDow[i] },
+            "Simetrías & Día" to DoubleArray(100) { i -> 0.44 * rankedPack.sSymDow[i] + 0.32 * rankedPack.sFreq[i] + 0.24 * rankedPack.sPat[i] },
+            "Atraso Weibull" to DoubleArray(100) { i -> 0.50 * rankedPack.sGap[i] + 0.26 * rankedPack.sFreq[i] + 0.24 * rankedPack.sTemp[i] }
+        )
+
+        val pickedCombinations = mutableListOf<Pair<String, List<String>>>()
+        for ((pIdx, prof) in profiles.withIndex()) {
             if (pickedCombinations.size >= desiredCount) break
-            val chosenInts = selectOptimalEight(rankedInts, startAnchor)
+            val (label, sc) = prof
+            val ord = (0..99).sortedWith(compareByDescending<Int> { sc[it] }.thenBy { it })
+            val chosenInts = if (pIdx == 0) {
+                selectOptimalEightJoint(rankedInts, sc, pmiMatrix, 0)
+            } else {
+                var found: List<Int> = emptyList()
+                for (anchor in 0 until min(14, ord.size)) {
+                    val cand = selectOptimalEightJoint(ord, sc, pmiMatrix, anchor)
+                    val fmtCand = cand.map { fmt2(it) }
+                    if (pickedCombinations.all { (_, ex) -> fmtCand.count { it !in ex } >= 3 }) {
+                        found = cand; break
+                    }
+                }
+                found
+            }
+            if (chosenInts.size == 8) {
+                val formatted = chosenInts.map { fmt2(it) }
+                val diverseEnough = pickedCombinations.isEmpty() || pickedCombinations.all { (_, existing) ->
+                    formatted.count { it !in existing } >= 3
+                }
+                if (diverseEnough) pickedCombinations.add(label to formatted)
+            }
+        }
+        // Relleno determinístico adicional si desiredCount > perfiles únicos
+        for (startAnchor in 1 until min(24, rankedInts.size)) {
+            if (pickedCombinations.size >= desiredCount) break
+            val chosenInts = selectOptimalEightJoint(rankedInts, rankedPack.refinedScores, pmiMatrix, startAnchor)
             val formatted = chosenInts.map { fmt2(it) }
-            val diverseEnough = pickedCombinations.all { existing ->
+            val diverseEnough = pickedCombinations.all { (_, existing) ->
                 formatted.count { it !in existing } >= 3
             }
-            if (diverseEnough) pickedCombinations.add(formatted)
+            if (diverseEnough) pickedCombinations.add("Alternativa Cruce" to formatted)
         }
         if (pickedCombinations.isEmpty()) {
-            pickedCombinations.add(selectOptimalEight(rankedInts, 0).map { fmt2(it) })
+            pickedCombinations.add("Consenso 6 Cruces" to selectOptimalEight(rankedInts, 0).map { fmt2(it) })
         }
         val recentSlice = chronological.takeLast(30)
         val recentSets = recentSlice.map { d -> d.numerosPlus.toSet() }
-        return pickedCombinations.mapIndexed { idx, nums ->
+        return pickedCombinations.mapIndexed { idx, (label, nums) ->
             val ints = nums.map { it.toInt() }
             val stats = nums.mapNotNull { statsByNum[it] }
             val avgPts = stats.map { it.puntaje0a100 }.average()
             val expectedHits = stats.sumOf { it.probCalibradaPct / 100.0 }
             val avgFam = stats.map { it.consensoFamilias }.average()
+            val avgFam6 = ints.map { rankedPack.famCount6[it] }.average()
             val avgStab = stats.map { it.estabilidadPct }.average()
             val sumDig = ints.sumOf { (it / 10) + (it % 10) }
             val pares = ints.count { it % 2 == 0 }
@@ -1361,11 +1874,13 @@ object QuinielaPlusAnalyticsEngine {
             val tens = ints.map { it / 10 }.distinct().size
             val termUniq = ints.map { it % 10 }.distinct().size
             val cov = approxCov(ints)
+            val pmiAvg = meanPairPmi(ints, pmiMatrix)
+            val pmiStr = if (pmiAvg >= 0.0) String.format(Locale.US, "+%.2f", pmiAvg) else String.format(Locale.US, "%.2f", pmiAvg)
             val hitsLast30 = if (recentSets.isNotEmpty()) {
                 val nSet = nums.toSet()
                 recentSets.count { s -> nSet.any { it in s } }
             } else 0
-            val justificacion = "E[ac.] ${String.format(Locale.US, "%.2f", expectedHits)} · Fam. ${String.format(Locale.US, "%.1f", avgFam)}/4 · Zona ±1: $cov/100 · $termUniq/8 term." +
+            val justificacion = "E[ac.] ${String.format(Locale.US, "%.2f", expectedHits)} · Cruces ${String.format(Locale.US, "%.1f", avgFam6)}/6 · PMI $pmiStr · ±1: $cov/100" +
                 if (recentSets.isNotEmpty()) " · Últ. ${recentSets.size}: 1+ en $hitsLast30" else ""
             PlusCombinacionSugerida(
                 ranking = idx + 1,
@@ -1382,7 +1897,8 @@ object QuinielaPlusAnalyticsEngine {
                 baseUltimosN = recentSets.size,
                 esperadoAciertos = expectedHits,
                 consensoMedioFamilias = avgFam,
-                estabilidadMediaPct = avgStab
+                estabilidadMediaPct = avgStab,
+                etiquetaEstrategia = label
             )
         }
     }

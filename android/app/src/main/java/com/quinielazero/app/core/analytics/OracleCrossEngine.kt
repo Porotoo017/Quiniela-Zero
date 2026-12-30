@@ -511,6 +511,50 @@ object OracleCrossEngine {
         return out
     }
 
+    private fun circDist(a: Int, b: Int): Int {
+        val d = abs(a - b) % 100
+        return if (d <= 50) d else 100 - d
+    }
+
+    /**
+     * Selector de precisión para pools compactos (especialmente modo francotirador 3 n°):
+     * para k <= 3 garantiza terminaciones distintas, decenas distintas y distancia circular >= 3,
+     * combinando score continuo con consenso real de expertos independientes.
+     */
+    private fun selectPrecisionTopK(scores: DoubleArray, expertVotes: IntArray?, k: Int): IntArray {
+        val cap = k.coerceIn(1, 100)
+        if (cap > 3) return topKFromScores(scores, cap)
+        val ranked = topKFromScores(scores, 24)
+        val eff = DoubleArray(100) { n ->
+            val vb = if (expertVotes != null && expertVotes[n] >= 2) (expertVotes[n] - 1) * 0.14 else 0.0
+            scores[n] + vb
+        }
+        val ord = ranked.sortedByDescending { eff[it] }
+        val chosen = ArrayList<Int>(cap)
+        val usedEnd = BooleanArray(10)
+        val usedDec = BooleanArray(10)
+        for (v in ord) {
+            if (chosen.size == cap) break
+            if (usedEnd[v % 10] || usedDec[v / 10]) continue
+            if (chosen.any { circDist(v, it) < 3 }) continue
+            chosen.add(v); usedEnd[v % 10] = true; usedDec[v / 10] = true
+        }
+        if (chosen.size < cap) {
+            for (v in ord) {
+                if (chosen.size == cap) break
+                if (v in chosen || usedEnd[v % 10]) continue
+                chosen.add(v); usedEnd[v % 10] = true
+            }
+        }
+        if (chosen.size < cap) {
+            for (v in ord) {
+                if (chosen.size == cap) break
+                if (v !in chosen) chosen.add(v)
+            }
+        }
+        return chosen.toIntArray()
+    }
+
     private fun zNorm(vec: DoubleArray): DoubleArray {
         var sum = 0.0
         for (v in vec) sum += v
@@ -726,6 +770,8 @@ object OracleCrossEngine {
         val expScore = DoubleArray(100)
         val expPicks5 = Array(numExp) { IntArray(5) }
         val expPicksK = Array(numExp) { IntArray(poolSize) }
+        val expVoteBuf = IntArray(100)
+        val consensusBuf = DoubleArray(100)
 
         var oppPtr = 0
         var lastOppCab = -1
@@ -818,21 +864,34 @@ object OracleCrossEngine {
                 for (n in 0 until 100) probs[n] *= invSum
                 val pickSgd = topKFromScores(probs, poolSize)
 
-                // 3. Oráculo Calibrado v11: 8 señales estadísticas reales + cruce global 5Q + Softmax L2=8.0
+                // 3. Oráculo Adaptativo v12: mezcla online real (Fixed-Share Hedge + Softmax SGD + Consenso + Cruce 5Q)
+                expVoteBuf.fill(0)
+                for (eIdx in 0 until numExp) {
+                    if (baseExperts[eIdx] == OracleMetodo.CRUCE_OPUESTA && lastOppCab < 0) continue
+                    for (v in expPicks5[eIdx]) expVoteBuf[v]++
+                }
+                for (n in 0 until 100) consensusBuf[n] = expVoteBuf[n].toDouble()
+                val zCons = zNorm(consensusBuf)
+                val zFs = zNorm(fsScore)
                 val zp = zNorm(probs)
                 val zCross20 = zNorm(oppAll20Ewma)
+                // Adaptación online suavizada: cada señal estructural se modula según su peso real en Fixed-Share
+                val uniformW = 1.0 / numExp
+                val fsGain = { idx: Int -> (0.75 + 0.25 * (fsW[idx] / uniformW)).coerceIn(0.65, 1.45) }
+                val g5 = fsGain(5); val g6 = fsGain(6); val g13 = fsGain(13)
+                val g2 = fsGain(2); val g1 = fsGain(1); val g3 = fsGain(3); val g0 = fsGain(0)
                 for (n in 0 until 100) {
-                    expScore[n] = 0.24 * zFeats[5][n] +   // Arrastre Top-5
-                        0.20 * zFeats[6][n] +             // Arrastre 20p ponderado
-                        0.18 * zFeats[13][n] +            // Pulso 20p
-                        0.12 * zCross20[n] +              // Cruce global 5 quinielas (20p)
-                        0.08 * zFeats[2][n] +             // Pulso 16d
-                        0.06 * zFeats[1][n] +             // Pulso 5d
-                        0.05 * zFeats[3][n] +             // Seguidores Lag-1
-                        0.04 * zFeats[0][n] +             // Salidores (Dirichlet largo)
-                        0.03 * zp[n]                      // Softmax SGD regularizado (L2=8.0)
+                    val structural = 0.22 * g5 * zFeats[5][n] +
+                        0.18 * g6 * zFeats[6][n] +
+                        0.16 * g13 * zFeats[13][n] +
+                        0.12 * zCross20[n] +
+                        0.08 * g2 * zFeats[2][n] +
+                        0.05 * g1 * zFeats[1][n] +
+                        0.05 * g3 * zFeats[3][n] +
+                        0.04 * g0 * zFeats[0][n]
+                    expScore[n] = 0.62 * structural + 0.16 * zFs[n] + 0.12 * zp[n] + 0.10 * zCons[n]
                 }
-                val pickEvo = topKFromScores(expScore, poolSize)
+                val pickEvo = if (poolSize <= 3) selectPrecisionTopK(expScore, expVoteBuf, poolSize) else topKFromScores(expScore, poolSize)
 
                 fun record(m: OracleMetodo, arr: IntArray): Boolean {
                     val idx = m.ordinal
@@ -996,20 +1055,33 @@ object OracleCrossEngine {
         for (n in 0 until 100) probs[n] *= invS
         val liveSgd = topKFromScores(probs, poolSize)
 
+        expVoteBuf.fill(0)
+        for (eIdx in 0 until numExp) {
+            if (baseExperts[eIdx] == OracleMetodo.CRUCE_OPUESTA && lastOppCab < 0) continue
+            val p5 = topKFromScores(liveVecs[eIdx], 5)
+            for (v in p5) expVoteBuf[v]++
+        }
+        for (n in 0 until 100) consensusBuf[n] = expVoteBuf[n].toDouble()
+        val zConsLive = zNorm(consensusBuf)
+        val zFsLive = zNorm(fsScore)
         val zpLive = zNorm(probs)
         val zCross20Live = zNorm(oppAll20Ewma)
+        val uniformWLive = 1.0 / numExp
+        val fsGainLive = { idx: Int -> (0.75 + 0.25 * (fsW[idx] / uniformWLive)).coerceIn(0.65, 1.45) }
+        val lg5 = fsGainLive(5); val lg6 = fsGainLive(6); val lg13 = fsGainLive(13)
+        val lg2 = fsGainLive(2); val lg1 = fsGainLive(1); val lg3 = fsGainLive(3); val lg0 = fsGainLive(0)
         for (n in 0 until 100) {
-            expScore[n] = 0.24 * liveZ[5][n] +
-                0.20 * liveZ[6][n] +
-                0.18 * liveZ[13][n] +
+            val structural = 0.22 * lg5 * liveZ[5][n] +
+                0.18 * lg6 * liveZ[6][n] +
+                0.16 * lg13 * liveZ[13][n] +
                 0.12 * zCross20Live[n] +
-                0.08 * liveZ[2][n] +
-                0.06 * liveZ[1][n] +
-                0.05 * liveZ[3][n] +
-                0.04 * liveZ[0][n] +
-                0.03 * zpLive[n]
+                0.08 * lg2 * liveZ[2][n] +
+                0.05 * lg1 * liveZ[1][n] +
+                0.05 * lg3 * liveZ[3][n] +
+                0.04 * lg0 * liveZ[0][n]
+            expScore[n] = 0.62 * structural + 0.16 * zFsLive[n] + 0.12 * zpLive[n] + 0.10 * zConsLive[n]
         }
-        val liveEvo = topKFromScores(expScore, poolSize)
+        val liveEvo = if (poolSize <= 3) selectPrecisionTopK(expScore, expVoteBuf, poolSize) else topKFromScores(expScore, poolSize)
 
         livePicks[OracleMetodo.EVOLUTIVO_V9] = liveEvo
         livePicks[OracleMetodo.FIXED_SHARE] = liveFs
@@ -1079,7 +1151,7 @@ object OracleCrossEngine {
         poolSize: Int = 5,
         preDrawSummary: OraclePreDrawSummary = OraclePreDrawSummary()
     ): OracleReport? {
-        val k = poolSize.coerceIn(5, 10)
+        val k = poolSize.coerceIn(3, 10)
         val cmpDraw = compareBy<SorteoDomain>({ it.fechaIso }, { it.turno.orden })
         val byJur = Jurisdiccion.entries.associateWith { jur ->
             allDraws.filter { it.loteria == jur }.sortedWith(cmpDraw)
@@ -1154,7 +1226,7 @@ object OracleCrossEngine {
             val arr = main.livePicksByMetodo[m] ?: return@mapNotNull null
             if (arr.isEmpty()) return@mapNotNull null
             val detalle = when (m) {
-                OracleMetodo.EVOLUTIVO_V9 -> "Auto-aprendizaje Fixed-Share + Softmax SGD"
+                OracleMetodo.EVOLUTIVO_V9 -> "Adaptativo v12 · Fixed-Share + Softmax SGD + Consenso"
                 OracleMetodo.FIXED_SHARE -> "Régimen adaptativo sobre 14 expertos"
                 OracleMetodo.SOFTMAX_SGD -> "Pesos continuos AdaGrad + L2"
                 OracleMetodo.ARRASTRE_TOP5 -> "Top 5 premios (${arrastreTop5.joinToString(",")})"

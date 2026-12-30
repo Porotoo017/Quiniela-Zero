@@ -285,7 +285,8 @@ data class PlusCombinacionSugerida(
     val baseUltimosN: Int = 0,
     val esperadoAciertos: Double = 1.4567,
     val consensoMedioFamilias: Double = 0.0,
-    val estabilidadMediaPct: Double = 50.0
+    val estabilidadMediaPct: Double = 50.0,
+    val etiquetaEstrategia: String = ""
 )
 
 data class PlusResultadoAnalisis(
@@ -310,7 +311,11 @@ data class PlusResultadoAnalisis(
     val pesosAplicados: PlusPesosMotor,
     val estrategia: PlusEstrategia = PlusEstrategia.EQUILIBRADA,
     val backtest: PlusBacktestResumen = PlusBacktestResumen(),
-    val sistemasRueda: List<PlusSistemaRueda> = emptyList()
+    val sistemasRueda: List<PlusSistemaRueda> = emptyList(),
+    val trioPrecision: List<String> = emptyList(),
+    val nucleo5: List<String> = emptyList(),
+    val detalleTrio: String = "",
+    val detalleCruces: List<String> = emptyList()
 )
 
 /**

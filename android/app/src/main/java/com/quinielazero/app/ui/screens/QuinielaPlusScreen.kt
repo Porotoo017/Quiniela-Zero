@@ -1969,6 +1969,85 @@ private fun AnalisisPredictivoPlusSection(
             }
         }
 
+        // C2) Trío de precisión (3 n°) y Núcleo (5 n°) basados en los 6 cruces
+        if (analisis.trioPrecision.size == 3 || analisis.nucleo5.size == 5) {
+            item {
+                GlassCard(highlightBorder = true) {
+                    Text("Trío de precisión (3 n°) · Núcleo (5 n°)", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        if (analisis.detalleTrio.isNotBlank()) analisis.detalleTrio
+                        else "Máxima separación (term. y dec. distintas) con consenso multi-familia.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (analisis.trioPrecision.size == 3) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Trío 3 n°", style = MaterialTheme.typography.labelLarge, color = GoldBright, fontWeight = FontWeight.Bold)
+                            TextButton(onClick = {
+                                clipboard.setText(AnnotatedString(analisis.trioPrecision.joinToString(" - ")))
+                            }) {
+                                Text("Copiar 3 n°", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            analisis.trioPrecision.forEach { num ->
+                                GoldNumberPill(number = num, size = 46.dp)
+                            }
+                        }
+                    }
+                    if (analisis.nucleo5.size == 5) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Núcleo 5 n°", style = MaterialTheme.typography.labelLarge, color = EmeraldNeon, fontWeight = FontWeight.Bold)
+                            TextButton(onClick = {
+                                clipboard.setText(AnnotatedString(analisis.nucleo5.joinToString(" - ")))
+                            }) {
+                                Text("Copiar 5 n°", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            analisis.nucleo5.forEach { num ->
+                                GoldNumberPill(number = num)
+                            }
+                        }
+                    }
+                    if (analisis.detalleCruces.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "${analisis.detalleCruces.size} cruces activos: " + analisis.detalleCruces.joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (analisis.backtest.chi2Presencia > 0.0) {
+                        Spacer(Modifier.height(4.dp))
+                        val uniformLabel = if (analisis.backtest.chi2Presencia < 123.2) "compatible con azar uniforme" else "con leve desvío muestral"
+                        Text(
+                            "Nota estadística: χ² = ${String.format(Locale.US, "%.1f", analisis.backtest.chi2Presencia)} (gl=99, $uniformLabel). El motor ordena cobertura y cruces, no garantiza aciertos.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                        )
+                    }
+                }
+            }
+        }
+
         // D) Combinaciones sugeridas coherentes (8/8 terminaciones, máxima cobertura ±1 = 24/100)
         item {
             GlassCard(highlightBorder = true) {
@@ -1996,7 +2075,12 @@ private fun AnalisisPredictivoPlusSection(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Opción #${combo.ranking}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.secondary)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Opción #${combo.ranking}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.secondary)
+                                    if (combo.etiquetaEstrategia.isNotBlank()) {
+                                        Text(combo.etiquetaEstrategia, style = MaterialTheme.typography.labelSmall, color = GoldBright)
+                                    }
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                     TextButton(onClick = {
                                         clipboard.setText(AnnotatedString(combo.numeros.joinToString(" - ")))

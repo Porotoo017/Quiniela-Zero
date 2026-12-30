@@ -647,7 +647,7 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun selectOraclePoolSize(size: Int) {
-        oraclePoolSize.value = size.coerceIn(5, 10)
+        oraclePoolSize.value = size.coerceIn(3, 10)
     }
 
     fun selectVentana(win: VentanaAnalisis) {

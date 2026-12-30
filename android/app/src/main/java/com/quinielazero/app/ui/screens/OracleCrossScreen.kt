@@ -132,8 +132,8 @@ fun OracleCrossScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf(5, 8, 10).forEach { sz ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        listOf(3, 5, 8, 10).forEach { sz ->
                             val selected = (report?.poolSize ?: 5) == sz
                             FilterChip(
                                 selected = selected,
@@ -192,7 +192,7 @@ fun OracleCrossScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${report.jurisdiccion.label.uppercase(Locale.US)} · ${report.poolSize} NÚMEROS",
+                            text = "${report.jurisdiccion.label.uppercase(Locale.US)} · ${report.poolSize} NÚMEROS" + if (report.poolSize == 3) " · PRECISIÓN 3/3" else "",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
