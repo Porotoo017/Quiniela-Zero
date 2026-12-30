@@ -397,9 +397,9 @@ class DataSourcesManager(
             if (body != null) {
                 val parsed = DataParsers.parseSnapshotJson(body)
                 candidates.addAll(parsed)
-                healthLogs.add(FuenteSaludEntity("Snapshot Auto-Sync Repo", "5 LOTERÍAS", if (parsed.isNotEmpty()) "OK" else "VACIO", code, lat, "${parsed.size} sorteos recientes", nowTxt))
+                healthLogs.add(FuenteSaludEntity("Snapshot Auto-Sync Repo", "PROV/CIUD", if (parsed.isNotEmpty()) "OK" else "VACIO", code, lat, "${parsed.size} sorteos recientes", nowTxt))
             } else {
-                healthLogs.add(FuenteSaludEntity("Snapshot Auto-Sync Repo", "5 LOTERÍAS", "ERROR", code, lat, "Sin respuesta HTTP $code", nowTxt))
+                healthLogs.add(FuenteSaludEntity("Snapshot Auto-Sync Repo", "PROV/CIUD", "ERROR", code, lat, "Sin respuesta HTTP $code", nowTxt))
             }
         }
 
@@ -516,7 +516,6 @@ class DataSourcesManager(
             )
         }
 
-        purgeInvalidStoredDraws()
         val consolidated = crossValidate(candidates)
         var saved = 0
         var pending = 0

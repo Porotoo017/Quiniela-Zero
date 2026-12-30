@@ -80,45 +80,77 @@ class OraclePredictionStore(context: Context) {
         }
     }
 
-    fun recordAndEvaluate(
+    data class BatchItem(
+        val jurisdiccion: Jurisdiccion,
+        val poolSize: Int,
+        val baseFechaIso: String,
+        val baseTurnoLabel: String,
+        val picks: List<String>
+    )
+
+    private fun summaryFor(entries: List<Entry>, jurisdiccion: Jurisdiccion, poolSize: Int): OraclePreDrawSummary {
+        val scoped = entries.filter { it.jurisdiccion == jurisdiccion.dbValue && it.poolSize == poolSize }
+        val checked = scoped.filter { it.checked }
+        val hits = checked.count { it.hit }
+        val pct = if (checked.isNotEmpty()) hits * 100.0 / checked.size else 0.0
+        val lastDesc = checked.takeLast(5).reversed().map { e ->
+            val mark = if (e.hit) "✓" else "×"
+            "${e.actualFechaIso.takeLast(5)} ${e.actualTurno.take(4)}: ${e.actualCabeza} $mark"
+        }
+        return OraclePreDrawSummary(
+            guardadas = scoped.size,
+            verificadas = checked.size,
+            aciertos = hits,
+            pctAcierto = pct,
+            ultimasVerificadas = lastDesc
+        )
+    }
+
+    fun recordAndEvaluateBatch(
         allDraws: List<SorteoDomain>,
-        jurisdiccion: Jurisdiccion,
-        poolSize: Int,
-        baseFechaIso: String,
-        baseTurnoLabel: String,
-        picks: List<String>
+        items: List<BatchItem>,
+        targetJurisdiccion: Jurisdiccion,
+        targetPoolSize: Int
     ): OraclePreDrawSummary = synchronized(lock) {
-        if (picks.isEmpty()) return OraclePreDrawSummary()
-        val jurDraws = allDraws
-            .filter { it.loteria == jurisdiccion }
-            .sortedWith(compareBy({ it.fechaIso }, { it.turno.orden }))
-        val baseDraw = jurDraws.lastOrNull { it.fechaIso == baseFechaIso && it.turno.label == baseTurnoLabel }
-            ?: jurDraws.lastOrNull()
-            ?: return OraclePreDrawSummary()
+        if (items.isEmpty() || allDraws.isEmpty()) return OraclePreDrawSummary()
+        val cmp = compareBy<SorteoDomain>({ it.fechaIso }, { it.turno.orden })
+        val byJurDb = HashMap<String, MutableList<SorteoDomain>>(8)
+        for (d in allDraws) {
+            byJurDb.getOrPut(d.loteria.dbValue) { ArrayList() }.add(d)
+        }
+        for (list in byJurDb.values) list.sortWith(cmp)
 
         val entries = readAll()
-        val key = "${jurisdiccion.dbValue}|${baseDraw.fechaIso}|${baseDraw.turno.orden}|$poolSize"
-        if (entries.none { it.key == key }) {
-            entries.add(
-                Entry(
-                    key = key,
-                    jurisdiccion = jurisdiccion.dbValue,
-                    baseFechaIso = baseDraw.fechaIso,
-                    baseTurnoOrd = baseDraw.turno.orden,
-                    poolSize = poolSize,
-                    picks = picks
+        val existingKeys = entries.mapTo(HashSet(entries.size * 2 + 16)) { it.key }
+        var added = false
+        for (item in items) {
+            if (item.picks.isEmpty()) continue
+            val jurDraws = byJurDb[item.jurisdiccion.dbValue].orEmpty()
+            val baseDraw = jurDraws.lastOrNull {
+                it.fechaIso == item.baseFechaIso && it.turno.label == item.baseTurnoLabel
+            } ?: jurDraws.lastOrNull() ?: continue
+            val key = "${item.jurisdiccion.dbValue}|${baseDraw.fechaIso}|${baseDraw.turno.orden}|${item.poolSize}"
+            if (existingKeys.add(key)) {
+                entries.add(
+                    Entry(
+                        key = key,
+                        jurisdiccion = item.jurisdiccion.dbValue,
+                        baseFechaIso = baseDraw.fechaIso,
+                        baseTurnoOrd = baseDraw.turno.orden,
+                        poolSize = item.poolSize,
+                        picks = item.picks
+                    )
                 )
-            )
+                added = true
+            }
         }
 
-        // Verify any unchecked entries against the very first draw after their base draw
+        // Verify any unchecked entries once using the pre-grouped, pre-sorted map
         var changed = false
         for (idx in entries.indices) {
             val e = entries[idx]
             if (e.checked) continue
-            val eDraws = allDraws
-                .filter { it.loteria.dbValue == e.jurisdiccion }
-                .sortedWith(compareBy({ it.fechaIso }, { it.turno.orden }))
+            val eDraws = byJurDb[e.jurisdiccion] ?: continue
             val nextDraw = eDraws.firstOrNull {
                 it.fechaIso > e.baseFechaIso ||
                     (it.fechaIso == e.baseFechaIso && it.turno.orden > e.baseTurnoOrd)
@@ -135,22 +167,21 @@ class OraclePredictionStore(context: Context) {
                 changed = true
             }
         }
-        if (changed || entries.isNotEmpty()) writeAll(entries)
-
-        val scoped = entries.filter { it.jurisdiccion == jurisdiccion.dbValue && it.poolSize == poolSize }
-        val checked = scoped.filter { it.checked }
-        val hits = checked.count { it.hit }
-        val pct = if (checked.isNotEmpty()) hits * 100.0 / checked.size else 0.0
-        val lastDesc = checked.takeLast(5).reversed().map { e ->
-            val mark = if (e.hit) "✓" else "×"
-            "${e.actualFechaIso.takeLast(5)} ${e.actualTurno.take(4)}: ${e.actualCabeza} $mark"
-        }
-        OraclePreDrawSummary(
-            guardadas = scoped.size,
-            verificadas = checked.size,
-            aciertos = hits,
-            pctAcierto = pct,
-            ultimasVerificadas = lastDesc
-        )
+        if (added || changed) writeAll(entries)
+        summaryFor(entries, targetJurisdiccion, targetPoolSize)
     }
+
+    fun recordAndEvaluate(
+        allDraws: List<SorteoDomain>,
+        jurisdiccion: Jurisdiccion,
+        poolSize: Int,
+        baseFechaIso: String,
+        baseTurnoLabel: String,
+        picks: List<String>
+    ): OraclePreDrawSummary = recordAndEvaluateBatch(
+        allDraws = allDraws,
+        items = listOf(BatchItem(jurisdiccion, poolSize, baseFechaIso, baseTurnoLabel, picks)),
+        targetJurisdiccion = jurisdiccion,
+        targetPoolSize = poolSize
+    )
 }

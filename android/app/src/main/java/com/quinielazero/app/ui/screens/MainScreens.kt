@@ -405,7 +405,7 @@ fun QuinielaZeroRoot(
                                     },
                                     actions = {
                                         IconButton(
-                                            onClick = { viewModel.refreshFromSources(true) },
+                                            onClick = { viewModel.refreshFromSources(includeDirectScrape = true, manual = true) },
                                             enabled = !state.isSyncing
                                         ) {
                                             Icon(
@@ -573,6 +573,7 @@ fun EstimacionesScreen(
     val lastPlus = state.plusModule.historial.firstOrNull()
     val plusSugeridos = state.plusModule.analisis?.combinacionesSugeridas?.firstOrNull()?.numeros.orEmpty()
     val quinielaCalendar by viewModel.quinielaCalendarState.collectAsState()
+    val calendarError by viewModel.calendarErrorState.collectAsState()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -664,7 +665,8 @@ fun EstimacionesScreen(
 
         // 1b. Resumen rápido: las 5 quinielas + Quiniela Plus (solo números)
         val quick5 = state.oracleReport?.resumen5Quinielas.orEmpty()
-        if (quick5.isNotEmpty() || plusSugeridos.isNotEmpty()) {
+        val oracleErrText = state.oracleError
+        if (quick5.isNotEmpty() || plusSugeridos.isNotEmpty() || state.allDraws.isNotEmpty() || oracleErrText != null) {
             item {
                 GlassCard {
                     Row(
@@ -683,6 +685,32 @@ fun EstimacionesScreen(
                         }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (quick5.isEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (oracleErrText == null) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                                Text(
+                                    text = oracleErrText ?: "Calculando sugerencias de las 5 loterías...",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (oracleErrText != null) AlertRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (oracleErrText != null) {
+                                    TextButton(onClick = { viewModel.retryAnalysis() }) {
+                                        Text("Reintentar", fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
                         quick5.forEach { qp ->
                             Row(
                                 modifier = Modifier
@@ -827,24 +855,130 @@ fun EstimacionesScreen(
             }
         }
 
+        // 2b. Calendario Semana / Mes: SIEMPRE visible (independiente de si "Jugada recomendada" terminó)
+        item {
+            val calSummary = quinielaCalendar
+            val calErrText = calendarError
+            if (calSummary != null) {
+                QuinielaCalendarCard(
+                    summary = calSummary,
+                    selectedJurisdiccion = state.selectedJurisdiccion,
+                    onSelectLottery = { jur -> viewModel.selectJurisdiccion(jur) }
+                )
+            } else {
+                GlassCard(highlightBorder = true) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Cabezas acertadas · Calendario",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (calErrText != null) {
+                            Text(
+                                text = calErrText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AlertRed
+                            )
+                            OutlinedButton(onClick = { viewModel.retryAnalysis() }) {
+                                Text("Reintentar")
+                            }
+                        } else if (state.allDraws.isEmpty() && !state.isBootstrapping) {
+                            Text(
+                                text = "Todavía no hay sorteos locales para evaluar la semana o el mes.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                                Text(
+                                    text = "Calculando cabezas acertadas de las 5 loterías...",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // 3. ONE Crystal-Clear "Jugada recomendada" Card (Zero Clutter!)
+        val analysisErrText = state.analysisError
         if (est == null) {
             item {
                 GlassCard(highlightBorder = true) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            strokeWidth = 2.5.dp,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                        Text(
-                            "Preparando tus números...",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                    when {
+                        analysisErrText != null -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "No se pudo calcular la jugada",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AlertRed
+                                )
+                                Text(
+                                    text = analysisErrText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                OutlinedButton(onClick = { viewModel.retryAnalysis() }) {
+                                    Text("Reintentar cálculo")
+                                }
+                            }
+                        }
+                        state.allDraws.isEmpty() && !state.isBootstrapping -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Sin sorteos cargados",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Tocá actualizar para cargar los sorteos oficiales.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                OutlinedButton(onClick = { viewModel.refreshFromSources(includeDirectScrape = true, manual = true) }) {
+                                    Text("Actualizar ahora")
+                                }
+                            }
+                        }
+                        else -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    strokeWidth = 2.5.dp,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                                Column {
+                                    Text(
+                                        "Preparando tus números...",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (state.allDraws.isNotEmpty()) {
+                                        Text(
+                                            "${state.allDraws.size} sorteos listos · analizando ${state.selectedJurisdiccion.label}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1009,16 +1143,7 @@ fun EstimacionesScreen(
                 }
             }
 
-            // Calendario Semana / Mes: SOLO cabezas acertadas separado por las 5 loterías
-            quinielaCalendar?.let { calSummary ->
-                item {
-                    QuinielaCalendarCard(
-                        summary = calSummary,
-                        selectedJurisdiccion = state.selectedJurisdiccion,
-                        onSelectLottery = { jur -> viewModel.selectJurisdiccion(jur) }
-                    )
-                }
-            }
+            // (El calendario Semana / Mes se renderiza siempre fuera del else para que nunca quede oculto)
 
             // Control real draw-by-draw: ¿acertó LA CABEZA (1° premio)? (No los 20!)
             if (est.ultimosCabeza.isNotEmpty()) {
@@ -1866,7 +1991,7 @@ fun FuentesYAjustesScreen(
                         modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
                     OutlinedButton(
-                        onClick = { viewModel.refreshFromSources(true) },
+                        onClick = { viewModel.refreshFromSources(includeDirectScrape = true, manual = true) },
                         modifier = Modifier.heightIn(min = 44.dp)
                     ) {
                         Text("Probar ahora", maxLines = 1)

@@ -478,6 +478,14 @@ object OracleCrossEngine {
     }
 
     private fun parse2(raw: String): Int {
+        val len = raw.length
+        if (len >= 2) {
+            val c1 = raw[len - 2]
+            val c2 = raw[len - 1]
+            if (c1 in '0'..'9' && c2 in '0'..'9') {
+                return (c1 - '0') * 10 + (c2 - '0')
+            }
+        }
         val digits = raw.filter { it.isDigit() }
         return digits.takeLast(2).toIntOrNull()?.let { ((it % 100) + 100) % 100 } ?: 0
     }
@@ -588,16 +596,20 @@ object OracleCrossEngine {
 
     private fun zNorm(vec: DoubleArray): DoubleArray {
         var sum = 0.0
-        for (v in vec) sum += v
+        for (v in vec) sum += if (v.isFinite()) v else 0.0
         val mean = sum / 100.0
         var sq = 0.0
         for (v in vec) {
-            val d = v - mean
+            val clean = if (v.isFinite()) v else mean
+            val d = clean - mean
             sq += d * d
         }
         val std = sqrt(sq / 100.0)
-        val denom = if (std > 1e-12) std else 1.0
-        return DoubleArray(100) { (vec[it] - mean) / denom }
+        val denom = if (std > 1e-12 && std.isFinite()) std else 1.0
+        return DoubleArray(100) {
+            val clean = if (vec[it].isFinite()) vec[it] else mean
+            (clean - mean) / denom
+        }
     }
 
     // Exact 14-expert order matching our verified Experiment Lab #3
@@ -1209,20 +1221,21 @@ object OracleCrossEngine {
     ): OracleReport? {
         val k = poolSize.coerceIn(3, 10)
         val cmpDraw = compareBy<SorteoDomain>({ it.fechaIso }, { it.turno.orden })
-        val byJur = Jurisdiccion.entries.associateWith { jur ->
-            allDraws.filter { it.loteria == jur }.sortedWith(cmpDraw)
-        }
+        // Pre-ordenar una sola vez en O(N log N) y agrupar en O(N) para evitar 8 sorts sobre 39k+ sorteos
+        val allSorted = allDraws.sortedWith(cmpDraw)
+        val byJur = LinkedHashMap<Jurisdiccion, MutableList<SorteoDomain>>(Jurisdiccion.entries.size)
+        for (j in Jurisdiccion.entries) byJur[j] = ArrayList()
+        for (d in allSorted) byJur[d.loteria]?.add(d)
+
         val jurDrawsFull = byJur[jurisdiccion].orEmpty()
         if (jurDrawsFull.size < 4) return null
 
-        // Ventana amplia reciente (últimos 3500 sorteos) para máxima fluidez móvil con 39k+ datos reales
+        // Ventana amplia reciente (últimos 5000 sorteos) para máxima fluidez móvil con 39k+ datos reales
         val jurDraws = if (jurDrawsFull.size > 5000) jurDrawsFull.takeLast(5000) else jurDrawsFull
         val minFecha = jurDraws.first().fechaIso
 
         val oppJur = if (jurisdiccion == Jurisdiccion.PROVINCIA) Jurisdiccion.CIUDAD else Jurisdiccion.PROVINCIA
-        val oppDrawsFull = allDraws
-            .filter { it.loteria != jurisdiccion && it.fechaIso >= minFecha }
-            .sortedWith(cmpDraw)
+        val oppDrawsFull = allSorted.filter { it.loteria != jurisdiccion && it.fechaIso >= minFecha }
         val oppDraws = if (oppDrawsFull.size > 20000) oppDrawsFull.takeLast(20000) else oppDrawsFull
         val pairOppFull = byJur[oppJur].orEmpty()
         val pairOpp = if (pairOppFull.size > 5000) pairOppFull.takeLast(5000) else pairOppFull
@@ -1243,15 +1256,16 @@ object OracleCrossEngine {
             arrastreTop5.add(fmt2(parse2(raw)))
         }
 
-        val cruceOpInfo = if (main.lastOppDraw != null && main.lastOppCab >= 0) {
+        val lastOpp = main.lastOppDraw
+        val cruceOpInfo = if (lastOpp != null && main.lastOppCab >= 0) {
             val shared = (0 until 100)
                 .sortedByDescending { sqrt(main.cabCount[it].toDouble() * main.oppCabCount[it].toDouble()) }
                 .take(5)
                 .map(::fmt2)
             CruceOpuestaInfo(
-                loteriaOpuestaLabel = main.lastOppDraw?.loteria?.label ?: "Otras 4",
-                fechaIso = main.lastOppDraw.fechaIso,
-                turnoLabel = main.lastOppDraw.turno.label,
+                loteriaOpuestaLabel = lastOpp.loteria.label,
+                fechaIso = lastOpp.fechaIso,
+                turnoLabel = lastOpp.turno.label,
                 cabezaOpuesta = fmt2(main.lastOppCab),
                 comunesSalidores = shared,
                 derivados = (main.livePicksByMetodo[OracleMetodo.CRUCE_OPUESTA] ?: IntArray(0)).take(5).map(::fmt2)
@@ -1432,7 +1446,7 @@ object OracleCrossEngine {
             } else {
                 val sliced = if (fullJ.size > 1600) fullJ.takeLast(1600) else fullJ
                 val minF = sliced.first().fechaIso
-                val otherPool = allDraws.filter { it.loteria != jur && it.fechaIso >= minF }.sortedWith(cmpDraw)
+                val otherPool = allSorted.filter { it.loteria != jur && it.fechaIso >= minF }
                 val otherTrim = if (otherPool.size > 2400) otherPool.takeLast(2400) else otherPool
                 passByJur[jur] = runSingleLottery(sliced, otherTrim, jur, k, today)
             }

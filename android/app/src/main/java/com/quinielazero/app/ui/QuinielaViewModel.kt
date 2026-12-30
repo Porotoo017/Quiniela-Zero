@@ -51,6 +51,7 @@ import com.quinielazero.app.data.local.QuinielaDatabase
 import com.quinielazero.app.data.local.QuinielaPlusBootstrap
 import com.quinielazero.app.data.local.QuinielaPlusPrefsStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -59,7 +60,10 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -103,9 +107,13 @@ data class MainUiState(
     val config: ConfiguracionApp = ConfiguracionApp(),
     val syncStatusBanner: String = "",
     val offlineMode: Boolean = false,
-    val toastMessage: String? = null
+    val toastMessage: String? = null,
+    val analysisError: String? = null,
+    val calendarError: String? = null,
+    val oracleError: String? = null
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class QuinielaViewModel(application: Application) : AndroidViewModel(application) {
     private val db = QuinielaDatabase.getInstance(application)
     private val ticketStore by lazy { EncryptedTicketStore(application) }
@@ -137,6 +145,11 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     val quinielaCalendarState: StateFlow<QuinielaCalendarSummary?> = _quinielaCalendarState
     private val _plusCalendarState = MutableStateFlow<PlusCalendarSummary?>(null)
     val plusCalendarState: StateFlow<PlusCalendarSummary?> = _plusCalendarState
+    private val analysisError = MutableStateFlow<String?>(null)
+    private val _calendarError = MutableStateFlow<String?>(null)
+    val calendarErrorState: StateFlow<String?> = _calendarError
+    private val oracleError = MutableStateFlow<String?>(null)
+    private val dbSeeded = MutableStateFlow(false)
     private val oraclePoolSize = MutableStateFlow(5)
     private var lastAutoSyncMillis: Long = 0L
 
@@ -155,23 +168,38 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
     private val plusPendingMappingState = MutableStateFlow<PlusCsvMappingSuggestion?>(null)
     private val plusEditingJugadaState = MutableStateFlow<PlusJugada?>(null)
 
-    private val drawsFlow = db.sorteoDao().observeAll()
-        .conflate()
-        .map { list -> list.mapNotNull { it.toDomain() } }
-        .flowOn(Dispatchers.Default)
-        .catch { emit(emptyList()) }
+    // Única lectura compartida de SQLite (evita 5 queries simultáneas sobre ~39.500 sorteos)
+    private val drawsFlow: StateFlow<List<SorteoDomain>> = dbSeeded
+        .flatMapLatest { seeded ->
+            if (!seeded) flowOf(emptyList())
+            else db.sorteoDao().observeAll()
+                .conflate()
+                .map { list -> list.mapNotNull { it.toDomain() } }
+                .flowOn(Dispatchers.Default)
+        }
+        .catch { err ->
+            analysisError.value = "Error leyendo sorteos locales: ${err.message ?: err::class.java.simpleName}"
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    private val healthFlow = db.fuenteSaludDao().observeAll()
+    private val healthFlow: StateFlow<List<FuenteSaludInfo>> = db.fuenteSaludDao().observeAll()
         .conflate()
         .map { list -> list.map { it.toDomain() } }
         .flowOn(Dispatchers.Default)
         .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    private val plusHistoryFlow = db.plusSorteoDao().observeAll()
-        .conflate()
-        .map { list -> list.map { it.toDomain() } }
-        .flowOn(Dispatchers.Default)
+    private val plusHistoryFlow: StateFlow<List<PlusSorteo>> = dbSeeded
+        .flatMapLatest { seeded ->
+            if (!seeded) flowOf(emptyList())
+            else db.plusSorteoDao().observeAll()
+                .conflate()
+                .map { list -> list.map { it.toDomain() } }
+                .flowOn(Dispatchers.Default)
+        }
         .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val plusNavPairFlow = combine(plusReadyState, plusActiveSubTabState, plusEstrategiaState) { ready, tab, est -> Triple(ready, tab, est) }
 
@@ -266,6 +294,8 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
         }
     }.conflate().flowOn(Dispatchers.Default)
 
+    private val errorMetaFlow = combine(analysisError, _calendarError, oracleError) { a, c, o -> Triple(a, c, o) }
+
     private val coreMetaFlow = combine(
         isBootstrapping,
         isSyncing,
@@ -274,8 +304,11 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
         configState,
         syncBanner,
         offlineMode,
-        toastMessage
+        toastMessage,
+        errorMetaFlow
     ) { v ->
+        @Suppress("UNCHECKED_CAST")
+        val errs = v[8] as Triple<String?, String?, String?>
         CoreMeta(
             booting = v[0] as Boolean,
             syncing = v[1] as Boolean,
@@ -284,7 +317,10 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
             cfg = v[4] as ConfiguracionApp,
             banner = v[5] as String,
             offline = v[6] as Boolean,
-            toast = v[7] as String?
+            toast = v[7] as String?,
+            analysisError = errs.first,
+            calendarError = errs.second,
+            oracleError = errs.third
         )
     }
 
@@ -337,7 +373,10 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
             config = meta.cfg,
             syncStatusBanner = meta.banner,
             offlineMode = meta.offline,
-            toastMessage = meta.toast
+            toastMessage = meta.toast,
+            analysisError = meta.analysisError,
+            calendarError = meta.calendarError,
+            oracleError = meta.oracleError
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, MainUiState())
 
@@ -359,22 +398,22 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
             plusReglasState.value = payload.reglas
             plusPesosState.value = payload.pesos
 
-            // Siembra atómica única en IO antes de sincronizar red, para arranque instantáneo sin locks
+            // Siembra atómica única en IO ANTES de habilitar Room observers (evita tormenta de 44 re-lecturas de 39k filas)
             withContext(Dispatchers.IO) {
                 runCatching { HistorialBootstrap(getApplication(), db).ensureSeededFromAssets() }
+                    .onFailure { err ->
+                        analysisError.value = "No se pudo cargar el historial base: ${err.message ?: err::class.java.simpleName}"
+                    }
+                runCatching { dataSourcesManager.purgeInvalidStoredDraws() }
                 plusInitStarted = true
                 runCatching {
                     plusBootstrap.ensureInitialized()
                     plusBootstrap.purgeInvalidAutoRows()
                 }
             }
+            dbSeeded.value = true
             plusReadyState.value = true
             isBootstrapping.value = false
-
-            // Limpieza de extractos inválidos en segundo plano para no bloquear el primer cálculo de sugerencias
-            viewModelScope.launch(Dispatchers.IO) {
-                runCatching { dataSourcesManager.purgeInvalidStoredDraws() }
-            }
 
             runCatching {
                 com.quinielazero.app.notifications.NotificationScheduler.scheduleAll(
@@ -384,77 +423,97 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
             }
 
             // Sincronización de red en segundo plano sin bloquear el arranque local
-            refreshFromSources(includeDirectScrape = true)
+            refreshFromSources(includeDirectScrape = true, manual = false)
+        }
 
+        // Motor A (prioridad máxima): "Jugada recomendada" + lotería opuesta
+        // Desacoplado de Calendario y Oráculo para que nunca se cancele ni se bloquee
+        viewModelScope.launch {
             var lastCalHistoryKey = ""
-            var lastQuinielaCalKey = ""
             var lastPlusSyncKey = ""
-
-            combine(drawsFlow, selectedJurisdiccion, selectedVentana, configState, oraclePoolSize) { draws, jur, win, cfg, pSize ->
-                arrayOf<Any>(draws, jur, win, cfg, pSize)
-            }.conflate().collectLatest { arr ->
-                @Suppress("UNCHECKED_CAST")
-                val draws = arr[0] as List<SorteoDomain>
-                val jur = arr[1] as Jurisdiccion
-                val win = arr[2] as VentanaAnalisis
-                val cfg = arr[3] as ConfiguracionApp
-                val pSize = arr[4] as Int
-
-                val topDrawKey = draws.firstOrNull()?.let { "${draws.size}|${it.id}|${it.fechaIso}|${it.turno.orden}" } ?: "0"
-                val todayArg = calendarProvider.todayArgentina()
-                val todayIso = todayArg.toString()
-
-                // Paso 1 (prioridad máxima): calibrar calendario si cambió el historial y calcular sugerencia principal primero
-                withContext(Dispatchers.Default) {
-                    calendarProvider.updateHolidayConfig(cfg.holidayMode, cfg.holidayDates)
+            combine(drawsFlow, selectedJurisdiccion, selectedVentana, configState) { draws, jur, win, cfg ->
+                Quad(draws, jur, win, cfg)
+            }
+                .conflate()
+                .distinctUntilChangedBy { (draws, jur, win, cfg) ->
+                    val top = draws.firstOrNull()
+                    val dk = if (top != null) "${draws.size}|${top.id}|${top.fechaIso}|${top.turno.orden}|${top.cabezaDosCifras}" else "0"
+                    "$dk|${jur.ordinal}|${win.ordinal}|${cfg.estrategia.ordinal}|${cfg.topCount}|${cfg.avoidImmediateRepeat}|${cfg.includeCrossJurisdiction}|${cfg.turnoFiltro?.ordinal ?: -1}|${cfg.holidayMode}|${cfg.holidayDates.hashCode()}|${calendarProvider.todayArgentina()}"
+                }
+                .collectLatest { (draws, jur, win, cfg) ->
+                    if (draws.isEmpty()) return@collectLatest
+                    val topDrawKey = draws.firstOrNull()?.let { "${draws.size}|${it.id}|${it.fechaIso}|${it.turno.orden}|${it.cabezaDosCifras}" } ?: "0"
+                    val todayArg = calendarProvider.todayArgentina()
                     val calHistoryKey = "$topDrawKey|${cfg.holidayMode}|${cfg.holidayDates.hashCode()}"
-                    if (calHistoryKey != lastCalHistoryKey) {
-                        runCatching { calendarProvider.calibrateFromHistory(draws) }
-                        lastCalHistoryKey = calHistoryKey
+
+                    withContext(Dispatchers.Default) {
+                        calendarProvider.updateHolidayConfig(cfg.holidayMode, cfg.holidayDates)
+                        if (calHistoryKey != lastCalHistoryKey) {
+                            runCatching { calendarProvider.calibrateFromHistory(draws) }
+                            lastCalHistoryKey = calHistoryKey
+                        }
+
+                        runCatching {
+                            statisticalEngine.analyze(
+                                allDraws = draws,
+                                jurisdiccion = jur,
+                                ventana = win,
+                                topCount = cfg.topCount,
+                                avoidImmediateRepeat = cfg.avoidImmediateRepeat,
+                                includeCrossJurisdiction = cfg.includeCrossJurisdiction,
+                                referenceDate = todayArg,
+                                turnoFiltro = cfg.turnoFiltro,
+                                estrategia = cfg.estrategia
+                            )
+                        }.onSuccess { mainStat ->
+                            statResult.value = mainStat
+                            analysisError.value = null
+                        }.onFailure { err ->
+                            analysisError.value = "Error al calcular jugada: ${err.message ?: err::class.java.simpleName}"
+                        }
+
+                        val opp = if (jur == Jurisdiccion.PROVINCIA) Jurisdiccion.CIUDAD else Jurisdiccion.PROVINCIA
+                        runCatching {
+                            statisticalEngine.analyze(
+                                allDraws = draws,
+                                jurisdiccion = opp,
+                                ventana = win,
+                                topCount = cfg.topCount,
+                                avoidImmediateRepeat = cfg.avoidImmediateRepeat,
+                                includeCrossJurisdiction = cfg.includeCrossJurisdiction,
+                                referenceDate = todayArg,
+                                turnoFiltro = cfg.turnoFiltro,
+                                estrategia = cfg.estrategia
+                            )
+                        }.onSuccess { oppStat ->
+                            oppositeResult.value = oppStat
+                        }
                     }
 
-                    val mainStat = runCatching {
-                        statisticalEngine.analyze(
-                            allDraws = draws,
-                            jurisdiccion = jur,
-                            ventana = win,
-                            topCount = cfg.topCount,
-                            avoidImmediateRepeat = cfg.avoidImmediateRepeat,
-                            includeCrossJurisdiction = cfg.includeCrossJurisdiction,
-                            referenceDate = todayArg,
-                            turnoFiltro = cfg.turnoFiltro,
-                            estrategia = cfg.estrategia
-                        )
-                    }.getOrNull()
-                    if (mainStat != null) {
-                        statResult.value = mainStat
+                    if (topDrawKey != lastPlusSyncKey) {
+                        withContext(Dispatchers.IO) {
+                            runCatching { plusBootstrap.syncFromNocturnaProvincia(draws) }
+                        }
+                        lastPlusSyncKey = topDrawKey
                     }
                 }
+        }
 
-                // Paso 2 (en segundo plano, sin bloquear "Preparando tus números..."): lotería opuesta, rendimiento calendario y Oráculo
-                val opp = if (jur == Jurisdiccion.PROVINCIA) Jurisdiccion.CIUDAD else Jurisdiccion.PROVINCIA
-                val quinielaCalKey = "$topDrawKey|$todayIso|${cfg.estrategia.name}|${cfg.topCount}|${cfg.avoidImmediateRepeat}|${cfg.turnoFiltro?.name ?: "ALL"}"
-
-                withContext(Dispatchers.Default) {
-                    val oppStat = runCatching {
-                        statisticalEngine.analyze(
-                            allDraws = draws,
-                            jurisdiccion = opp,
-                            ventana = win,
-                            topCount = cfg.topCount,
-                            avoidImmediateRepeat = cfg.avoidImmediateRepeat,
-                            includeCrossJurisdiction = cfg.includeCrossJurisdiction,
-                            referenceDate = todayArg,
-                            turnoFiltro = cfg.turnoFiltro,
-                            estrategia = cfg.estrategia
-                        )
-                    }.getOrNull()
-                    if (oppStat != null) {
-                        oppositeResult.value = oppStat
-                    }
-
-                    if (quinielaCalKey != lastQuinielaCalKey || _quinielaCalendarState.value == null) {
-                        val calSummary = runCatching {
+        // Motor B (independiente): "Cabezas acertadas · Calendario" para las 5 loterías
+        // Nunca se cancela al cambiar de lotería, ventana o tamaño de pool del Oráculo
+        viewModelScope.launch {
+            combine(drawsFlow, configState) { draws, cfg -> draws to cfg }
+                .conflate()
+                .distinctUntilChangedBy { (draws, cfg) ->
+                    val top = draws.firstOrNull()
+                    val dk = if (top != null) "${draws.size}|${top.id}|${top.fechaIso}|${top.turno.orden}|${top.cabezaDosCifras}" else "0"
+                    "$dk|${calendarProvider.todayArgentina()}|${cfg.estrategia.ordinal}|${cfg.topCount}|${cfg.avoidImmediateRepeat}|${cfg.turnoFiltro?.ordinal ?: -1}"
+                }
+                .collectLatest { (draws, cfg) ->
+                    if (draws.isEmpty()) return@collectLatest
+                    val todayArg = calendarProvider.todayArgentina()
+                    withContext(Dispatchers.Default) {
+                        runCatching {
                             CalendarPerformanceEngine.evaluarQuinielasCalendario(
                                 allDraws = draws,
                                 today = todayArg,
@@ -463,59 +522,87 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
                                 avoidImmediateRepeat = cfg.avoidImmediateRepeat,
                                 turnoFiltro = cfg.turnoFiltro
                             )
-                        }.getOrNull()
-                        if (calSummary != null) {
+                        }.onSuccess { calSummary ->
                             _quinielaCalendarState.value = calSummary
-                            lastQuinielaCalKey = quinielaCalKey
+                            _calendarError.value = null
+                        }.onFailure { err ->
+                            _calendarError.value = "Error en calendario: ${err.message ?: err::class.java.simpleName}"
                         }
                     }
+                }
+        }
 
-                    val rawOracle = runCatching {
-                        OracleCrossEngine.analyze(
-                            allDraws = draws,
-                            jurisdiccion = jur,
-                            today = todayArg,
-                            poolSize = pSize
-                        )
-                    }.getOrNull()
-                    val finalOracle = if (rawOracle != null) {
-                        val preSummary = withContext(Dispatchers.IO) {
-                            runCatching {
-                                rawOracle.resumen5Quinielas.forEach { qp ->
-                                    if (qp.jurisdiccion != jur) {
-                                        oraclePredictionStore.recordAndEvaluate(
-                                            allDraws = draws,
+        // Motor C (independiente): Oráculo 5 loterías + registro pre-sorteo no bloqueante
+        viewModelScope.launch {
+            combine(drawsFlow, selectedJurisdiccion, oraclePoolSize) { draws, jur, pSize ->
+                Triple(draws, jur, pSize)
+            }
+                .conflate()
+                .distinctUntilChangedBy { (draws, jur, pSize) ->
+                    val top = draws.firstOrNull()
+                    val dk = if (top != null) "${draws.size}|${top.id}|${top.fechaIso}|${top.turno.orden}|${top.cabezaDosCifras}" else "0"
+                    "$dk|${jur.ordinal}|$pSize|${calendarProvider.todayArgentina()}"
+                }
+                .collectLatest { (draws, jur, pSize) ->
+                    if (draws.isEmpty()) return@collectLatest
+                    val todayArg = calendarProvider.todayArgentina()
+                    val rawOracle = withContext(Dispatchers.Default) {
+                        runCatching {
+                            OracleCrossEngine.analyze(
+                                allDraws = draws,
+                                jurisdiccion = jur,
+                                today = todayArg,
+                                poolSize = pSize
+                            )
+                        }.onFailure { err ->
+                            oracleError.value = "Error en Oráculo: ${err.message ?: err::class.java.simpleName}"
+                        }.getOrNull()
+                    } ?: return@collectLatest
+
+                    // Publicar inmediatamente antes del registro en disco
+                    oracleError.value = null
+                    oracleResult.value = rawOracle
+
+                    val preSummary = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val batch = ArrayList<OraclePredictionStore.BatchItem>(rawOracle.resumen5Quinielas.size + 1)
+                            for (qp in rawOracle.resumen5Quinielas) {
+                                if (qp.jurisdiccion != jur) {
+                                    batch.add(
+                                        OraclePredictionStore.BatchItem(
                                             jurisdiccion = qp.jurisdiccion,
                                             poolSize = pSize,
                                             baseFechaIso = qp.ultimoFechaIso,
                                             baseTurnoLabel = qp.ultimoTurnoLabel,
                                             picks = qp.numeros
                                         )
-                                    }
+                                    )
                                 }
-                                oraclePredictionStore.recordAndEvaluate(
-                                    allDraws = draws,
+                            }
+                            batch.add(
+                                OraclePredictionStore.BatchItem(
                                     jurisdiccion = jur,
                                     poolSize = pSize,
                                     baseFechaIso = rawOracle.ultimoFechaIso,
                                     baseTurnoLabel = rawOracle.ultimoTurnoLabel,
                                     picks = rawOracle.consensoPicks
                                 )
-                            }.getOrDefault(rawOracle.preDrawSummary)
-                        }
-                        rawOracle.copy(preDrawSummary = preSummary)
-                    } else null
-                    oracleResult.value = finalOracle
-                }
-
-                // Paso 3: sincronizar historial Plus desde Nocturna Provincia solo si cambió la base de sorteos
-                if (topDrawKey != lastPlusSyncKey && draws.isNotEmpty()) {
-                    withContext(Dispatchers.IO) {
-                        runCatching { plusBootstrap.syncFromNocturnaProvincia(draws) }
+                            )
+                            oraclePredictionStore.recordAndEvaluateBatch(
+                                allDraws = draws,
+                                items = batch,
+                                targetJurisdiccion = jur,
+                                targetPoolSize = pSize
+                            )
+                        }.getOrDefault(rawOracle.preDrawSummary)
                     }
-                    lastPlusSyncKey = topDrawKey
+                    if (oracleResult.value?.ultimoFechaIso == rawOracle.ultimoFechaIso &&
+                        oracleResult.value?.jurisdiccion == rawOracle.jurisdiccion &&
+                        oracleResult.value?.poolSize == rawOracle.poolSize
+                    ) {
+                        oracleResult.value = rawOracle.copy(preDrawSummary = preSummary)
+                    }
                 }
-            }
         }
 
         // Recálculo automático del motor predictivo Plus cada vez que cambia el historial o parámetros
@@ -654,28 +741,97 @@ class QuinielaViewModel(application: Application) : AndroidViewModel(application
         selectedVentana.value = win
     }
 
-    fun refreshFromSources(includeDirectScrape: Boolean = true) {
+    fun retryAnalysis() {
+        analysisError.value = null
+        _calendarError.value = null
+        oracleError.value = null
+        val draws = drawsFlow.value
+        if (draws.isEmpty()) {
+            refreshFromSources(includeDirectScrape = true, manual = true)
+            return
+        }
+        val jur = selectedJurisdiccion.value
+        val win = selectedVentana.value
+        val cfg = configState.value
+        val pSize = oraclePoolSize.value
+        val todayArg = calendarProvider.todayArgentina()
+        viewModelScope.launch(Dispatchers.Default) {
+            runCatching {
+                statisticalEngine.analyze(
+                    allDraws = draws,
+                    jurisdiccion = jur,
+                    ventana = win,
+                    topCount = cfg.topCount,
+                    avoidImmediateRepeat = cfg.avoidImmediateRepeat,
+                    includeCrossJurisdiction = cfg.includeCrossJurisdiction,
+                    referenceDate = todayArg,
+                    turnoFiltro = cfg.turnoFiltro,
+                    estrategia = cfg.estrategia
+                )
+            }.onSuccess { statResult.value = it; analysisError.value = null }
+                .onFailure { analysisError.value = "Error al calcular jugada: ${it.message ?: it::class.java.simpleName}" }
+
+            runCatching {
+                CalendarPerformanceEngine.evaluarQuinielasCalendario(
+                    allDraws = draws,
+                    today = todayArg,
+                    estrategia = cfg.estrategia,
+                    topCount = cfg.topCount,
+                    avoidImmediateRepeat = cfg.avoidImmediateRepeat,
+                    turnoFiltro = cfg.turnoFiltro
+                )
+            }.onSuccess { _quinielaCalendarState.value = it; _calendarError.value = null }
+                .onFailure { _calendarError.value = "Error en calendario: ${it.message ?: it::class.java.simpleName}" }
+
+            runCatching {
+                OracleCrossEngine.analyze(
+                    allDraws = draws,
+                    jurisdiccion = jur,
+                    today = todayArg,
+                    poolSize = pSize
+                )
+            }.onSuccess { if (it != null) oracleResult.value = it; oracleError.value = null }
+                .onFailure { oracleError.value = "Error en Oráculo: ${it.message ?: it::class.java.simpleName}" }
+        }
+    }
+
+    fun refreshFromSources(includeDirectScrape: Boolean = true, manual: Boolean = false) {
         if (isSyncing.value) return
         lastAutoSyncMillis = System.currentTimeMillis()
         viewModelScope.launch {
             isSyncing.value = true
             val report: SyncReport = runCatching {
                 dataSourcesManager.syncAllSources(includeDirectScrape)
-            }.getOrElse {
-                SyncReport(0, 0, true, "Modo offline · Usando historial local guardado.")
+            }.getOrElse { err ->
+                SyncReport(0, 0, true, "Error de red (${err::class.java.simpleName}) · Usando historial local.")
             }
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    plusBootstrap.ensureInitialized()
-                    val freshDraws = db.sorteoDao().getAllOnce().mapNotNull { it.toDomain() }
-                    plusBootstrap.syncFromNocturnaProvincia(freshDraws)
+            if (report.nuevosGuardados > 0 || !plusInitStarted) {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        plusBootstrap.ensureInitialized()
+                        val cached = drawsFlow.value
+                        val freshDraws = if (cached.isNotEmpty() && report.nuevosGuardados == 0) {
+                            cached
+                        } else {
+                            db.sorteoDao().getAllOnce().mapNotNull { it.toDomain() }
+                        }
+                        plusBootstrap.syncFromNocturnaProvincia(freshDraws)
+                    }
                 }
             }
+            val totalLoaded = drawsFlow.value.size
             offlineMode.value = report.offlineFallback
-            syncBanner.value = if (report.nuevosGuardados > 0) {
-                "Provincia & Ciudad · +${report.nuevosGuardados} nuevos"
-            } else {
-                "Provincia & Ciudad"
+            syncBanner.value = when {
+                report.offlineFallback -> "Sin conexión · $totalLoaded sorteos"
+                report.nuevosGuardados > 0 -> "5 loterías · +${report.nuevosGuardados} nuevos"
+                else -> "Al día · $totalLoaded sorteos"
+            }
+            if (manual) {
+                toastMessage.value = when {
+                    report.offlineFallback -> "${report.mensajeEstado} ($totalLoaded sorteos locales)"
+                    report.nuevosGuardados > 0 -> "Actualizado: +${report.nuevosGuardados} sorteos nuevos."
+                    else -> "Historial al día ($totalLoaded sorteos). Santa Fe/Cba/Mvd dependen del scrape directo."
+                }
             }
             isSyncing.value = false
         }
@@ -1022,7 +1178,10 @@ private data class CoreMeta(
     val cfg: ConfiguracionApp,
     val banner: String,
     val offline: Boolean,
-    val toast: String?
+    val toast: String?,
+    val analysisError: String?,
+    val calendarError: String?,
+    val oracleError: String?
 )
 
 private data class InitPayload(

@@ -63,7 +63,22 @@ data class SorteoEntity(
 ) {
     fun toDomain(): SorteoDomain? {
         val t = TurnoSorteo.normalizar(turno) ?: return null
-        val nums = datosCsv.split(",").map { it.trim().padStart(4, '0') }
+        val csv = datosCsv
+        val nums = if (csv.length == 99 && csv[4] == ',' && csv[9] == ',') {
+            val fast = ArrayList<String>(20)
+            var ok = true
+            var i = 0
+            while (i < 99) {
+                if (i > 0 && csv[i - 1] != ',') { ok = false; break }
+                val c0 = csv[i]; val c1 = csv[i + 1]; val c2 = csv[i + 2]; val c3 = csv[i + 3]
+                if (c0 !in '0'..'9' || c1 !in '0'..'9' || c2 !in '0'..'9' || c3 !in '0'..'9') { ok = false; break }
+                fast.add(csv.substring(i, i + 4))
+                i += 5
+            }
+            if (ok && fast.size == 20) fast else csv.split(",").map { it.trim().padStart(4, '0') }
+        } else {
+            csv.split(",").map { it.trim().padStart(4, '0') }
+        }
         if (nums.size != 20) return null
         return SorteoDomain(
             id = id,

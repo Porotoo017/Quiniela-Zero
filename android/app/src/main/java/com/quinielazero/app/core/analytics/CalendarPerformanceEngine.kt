@@ -210,8 +210,17 @@ object CalendarPerformanceEngine {
         turnoFiltro: TurnoSorteo? = null
     ): QuinielaCalendarSummary {
         val safeTop = topCount.coerceIn(1, 10)
-        val (weekStart, weekEnd) = weekBounds(today)
-        val (monthStart, monthEnd) = monthBounds(today)
+        val rawWeekStart = weekBounds(today).first
+        var latestIso = ""
+        for (d in allDraws) {
+            if ((turnoFiltro == null || d.turno == turnoFiltro) && d.fechaIso > latestIso) {
+                latestIso = d.fechaIso
+            }
+        }
+        val latestDrawDate = if (latestIso.length == 10) parseIsoDateSafe(latestIso) else null
+        val effectiveToday = if (latestDrawDate != null && latestDrawDate.isBefore(rawWeekStart)) latestDrawDate else today
+        val (weekStart, weekEnd) = weekBounds(effectiveToday)
+        val (monthStart, monthEnd) = monthBounds(effectiveToday)
         val earliestEvalDate = minOf(weekStart, monthStart)
         val weekStartIso = weekStart.toString()
         val weekEndIso = weekEnd.toString()
@@ -380,7 +389,7 @@ object CalendarPerformanceEngine {
 
         return QuinielaCalendarSummary(
             semanaLabel = formatWeekLabel(weekStart, weekEnd),
-            mesLabel = formatMonthLabel(today),
+            mesLabel = formatMonthLabel(effectiveToday),
             porLoteria = statsList,
             totalSemanaAciertos = totalWeekHits,
             totalSemanaEvaluados = totalWeekEval,
