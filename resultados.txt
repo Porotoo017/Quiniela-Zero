@@ -1,8 +1,14 @@
 🏆 <b>REPORTE QUINIELA-ZERO PRO MAX - 02/01/2027</b> 🏆
 
-⏳ En espera: LA PREVIA (02/01/2027), PRIMERA (02/01/2027), MATUTINA (02/01/2027), VESPERTINA (02/01/2027), NOCTURNA (02/01/2027)
+🆕 <b>SORTEOS REGISTRADOS AUTOMATICAMENTE</b>
+• <b>CIUDAD · LA PREVIA</b> (2027-01-02) [VERIFICADO]: Cabeza <code>6850</code>
+• <b>CIUDAD · MATUTINA</b> (2027-01-02) [VERIFICADO]: Cabeza <code>8551</code>
+• <b>CIUDAD · PRIMERA</b> (2027-01-02) [VERIFICADO]: Cabeza <code>0214</code>
+• <b>PROVINCIA · LA PREVIA</b> (2027-01-02) [VERIFICADO]: Cabeza <code>8688</code>
+• <b>PROVINCIA · MATUTINA</b> (2027-01-02) [VERIFICADO]: Cabeza <code>4099</code>
+• <b>PROVINCIA · PRIMERA</b> (2027-01-02) [VERIFICADO]: Cabeza <code>4805</code>
 
-📊 <b>PROVINCIA</b> (366 sorteos 90d): <b>60</b> (1.17%), <b>20</b> (1.16%), <b>14</b> (1.37%), <b>03</b> (1.01%), <b>70</b> (1.26%)
-📊 <b>CIUDAD</b> (366 sorteos 90d): <b>67</b> (0.86%), <b>20</b> (1.04%), <b>70</b> (0.89%), <b>04</b> (1.23%), <b>78</b> (1.04%)
+📊 <b>PROVINCIA</b> (369 sorteos 90d): <b>60</b> (1.17%), <b>70</b> (1.25%), <b>91</b> (0.96%), <b>20</b> (1.17%), <b>87</b> (1.12%)
+📊 <b>CIUDAD</b> (369 sorteos 90d): <b>62</b> (1.08%), <b>67</b> (0.85%), <b>35</b> (0.99%), <b>23</b> (1.15%), <b>08</b> (0.92%)
 
 <i>Las probabilidades mostradas son estimaciones estadísticas. Jugá responsablemente.</i>
